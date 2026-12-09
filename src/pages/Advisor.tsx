@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ExternalLink, Globe, Lock, Newspaper, RefreshCw, Sparkles } from 'lucide-react'
+import { ExternalLink, Globe, KeyRound, Lock, Newspaper, RefreshCw, Sparkles } from 'lucide-react'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { buildAdvice } from '@/lib/advice'
@@ -9,7 +9,7 @@ import { buildAiSummary } from '@/lib/aiSummary'
 import { supabase, supabaseConfigured } from '@/lib/db'
 import { forecastYear } from '@/lib/forecast'
 import { fmtDate, todayISO } from '@/lib/format'
-import { Badge, Button, Card, CardHeader, PageHeader, PageSkeleton, Switch, Textarea } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, Input, PageHeader, PageSkeleton, Switch, Textarea } from '@/components/ui'
 import { Markdown } from '@/components/Markdown'
 import { AdviceCard } from './Forecast'
 
@@ -21,11 +21,15 @@ interface BoeItem {
   url: string
 }
 
-async function call(method: 'GET' | 'POST', body?: unknown) {
+async function call(method: 'GET' | 'POST', body?: unknown, apiKey?: string) {
   const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined
   const r = await fetch('/api/advisor', {
     method,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(apiKey ? { 'X-Gemini-Key': apiKey } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   })
   const text = await r.text()
@@ -56,6 +60,16 @@ export default function Advisor() {
   const [boeError, setBoeError] = useState<string | null>(null)
   const enabled = settings.ai.enabled
   const last = settings.ai.last
+  const apiKey = settings.ai.api_key?.trim() ?? ''
+  const [keyDraft, setKeyDraft] = useState('')
+  const [editingKey, setEditingKey] = useState(false)
+  const keyValid = /^[\w-]{20,200}$/.test(keyDraft.trim())
+  const saveKey = (enable: boolean) =>
+    save((s) => ({ ai: { ...s.ai, api_key: keyDraft.trim(), ...(enable ? { enabled: true } : {}) } })).then(() => {
+      setKeyDraft('')
+      setEditingKey(false)
+      toast.success('Clave guardada')
+    })
 
   useEffect(() => {
     if (!enabled) return
@@ -70,7 +84,7 @@ export default function Advisor() {
     setBusy(true)
     setError(null)
     try {
-      const j = await call('POST', { summary, question: question.trim() || undefined })
+      const j = await call('POST', { summary, question: question.trim() || undefined }, apiKey || undefined)
       await save((s) => ({ ai: { ...s.ai, last: { at: new Date().toISOString(), text: j.text, sources: j.sources ?? [], grounded: !!j.grounded } } }))
       if (j.boe && !boe) setBoe(j.boe)
       setQuestion('')
@@ -126,18 +140,19 @@ export default function Advisor() {
                     <a className="text-accent underline underline-offset-2" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
                       Google AI Studio
                     </a>{' '}
-                    (no hace falta tarjeta).
+                    (botón «Create API key», no hace falta tarjeta).
                   </li>
-                  <li>
-                    En Vercel → tu proyecto → Settings → Environment Variables, añade <code className="rounded bg-raised px-1">GEMINI_API_KEY</code> con esa clave.
-                  </li>
-                  <li>Vuelve a desplegar (Deployments → Redeploy) y activa el asesor aquí.</li>
+                  <li>Pégala aquí debajo y pulsa «Guardar y activar».</li>
                 </ol>
+                <KeyForm draft={keyDraft} setDraft={setKeyDraft} valid={keyValid} onSave={() => saveKey(true)} cta="Guardar y activar" />
+                <p className="mt-3 text-[12px] text-faint">
+                  Se guarda en tu base de datos, protegida con tu usuario, y no sale en las copias de seguridad. Si lo prefieres, puedes ponerla en Vercel → Settings → <b>Environment Variables</b> como <code className="rounded bg-raised px-1">GEMINI_API_KEY</code> (gratis en el plan Hobby; no la confundas con «Environments», que es de pago).
+                </p>
                 {!supabaseConfigured && <p className="mt-2 text-[12px] text-warning">Necesita la versión con Supabase (con inicio de sesión) para proteger tu clave.</p>}
               </div>
-              <Button variant="primary" icon={<Sparkles className="size-4" />} onClick={() => save((s) => ({ ai: { ...s.ai, enabled: true } }))}>
-                Activar asesor
-              </Button>
+              <button className="text-[12px] text-muted hover:text-text hover:underline" onClick={() => save((s) => ({ ai: { ...s.ai, enabled: true } }))}>
+                Ya tengo la clave en Vercel, activar sin pegarla
+              </button>
             </div>
           </div>
           <DataPreview summary={summary} />
@@ -162,7 +177,7 @@ export default function Advisor() {
               {error && (
                 <div className="mt-3 rounded-md bg-danger-soft p-3 text-[13px] text-danger">
                   {error.message}
-                  {error.code === 'no_key' && <span className="text-muted"> Sigue los pasos para añadir la clave en Vercel.</span>}
+                  {error.code === 'no_key' && <span className="text-muted"> Pega tu clave de Gemini en el recuadro «Clave de Gemini».</span>}
                   {error.detail && <div className="mt-1 break-words text-[11px] opacity-80">{error.detail}</div>}
                 </div>
               )}
@@ -269,12 +284,63 @@ export default function Advisor() {
               ))}
             </div>
             <Card className="p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2 text-[13px]">
+                  <KeyRound className="size-4 shrink-0 text-faint" />
+                  <span className="font-medium">Clave de Gemini</span>
+                  <span className="truncate text-muted">{apiKey ? `guardada · …${apiKey.slice(-4)}` : 'no guardada (se usa la de Vercel si existe)'}</span>
+                </div>
+                {!editingKey && (
+                  <div className="flex shrink-0 gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setEditingKey(true)}>
+                      {apiKey ? 'Cambiar' : 'Añadir'}
+                    </Button>
+                    {apiKey && (
+                      <Button size="sm" variant="ghost" onClick={() => save((s) => ({ ai: { ...s.ai, api_key: '' } })).then(() => toast.success('Clave borrada'))}>
+                        Quitar
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+              {editingKey && <KeyForm draft={keyDraft} setDraft={setKeyDraft} valid={keyValid} onSave={() => saveKey(false)} onCancel={() => setEditingKey(false)} cta="Guardar" />}
               <DataPreview summary={summary} />
             </Card>
           </div>
         </div>
       )}
     </div>
+  )
+}
+
+function KeyForm({ draft, setDraft, valid, onSave, onCancel, cta }: { draft: string; setDraft: (v: string) => void; valid: boolean; onSave: () => void; onCancel?: () => void; cta: string }) {
+  return (
+    <form
+      className="mt-3 flex flex-wrap items-start gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid) onSave()
+      }}
+    >
+      <Input
+        className="min-w-[220px] flex-1"
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="Pega aquí tu clave (empieza por AIza…)"
+        aria-label="Clave de Gemini"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <Button type="submit" variant="primary" disabled={!valid} icon={<KeyRound className="size-4" />}>
+        {cta}
+      </Button>
+      {onCancel && (
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancelar
+        </Button>
+      )}
+    </form>
   )
 }
 

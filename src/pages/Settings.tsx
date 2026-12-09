@@ -542,6 +542,10 @@ function DataSection() {
     run('export', async () => {
       const tables: Record<string, unknown[]> = {}
       for (const t of ALL_TABLES) tables[t] = await db.list(t)
+      // La clave de Gemini no sale en las copias de seguridad
+      tables.settings = (tables.settings as { data?: { ai?: object } }[]).map((r) =>
+        r.data?.ai ? { ...r, data: { ...r.data, ai: { ...r.data.ai, api_key: '' } } } : r,
+      )
       const blob = new Blob([JSON.stringify({ app: 'scorentia', version: 1, exported_at: new Date().toISOString(), tables }, null, 2)], { type: 'application/json' })
       downloadBlob(blob, `scorentia-copia-${todayISO()}.json`)
       toast.success('Copia descargada', { description: 'Incluye todos tus datos (no los archivos de audio ni PDF).' })

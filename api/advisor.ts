@@ -3,7 +3,8 @@
 //   GET  /api/advisor → novedades recientes del BOE que pueden afectar a un autónomo
 //   POST /api/advisor → análisis de la situación con Gemini { summary, question? }
 //
-// La clave GEMINI_API_KEY solo vive en el servidor (variables de entorno de Vercel).
+// La clave de Gemini viene de GEMINI_API_KEY (variables de entorno de Vercel) o, si no
+// está, de la cabecera X-Gemini-Key que manda la app con la clave guardada en tus ajustes.
 // Solo responde a usuarios con sesión iniciada en Supabase. El archivo es autónomo
 // (sin imports relativos) para que Vercel lo despliegue tal cual.
 
@@ -275,8 +276,9 @@ export default async function handler(req: Req, res: Res) {
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
 
-  const key = env('GEMINI_API_KEY')
-  if (!key) return res.status(503).json({ error: 'Falta la variable GEMINI_API_KEY en Vercel.', code: 'no_key' })
+  const sent = String(req.headers['x-gemini-key'] ?? '').trim()
+  const key = env('GEMINI_API_KEY') || (/^[\w-]{20,200}$/.test(sent) ? sent : '')
+  if (!key) return res.status(503).json({ error: 'Falta la clave de Gemini.', code: 'no_key' })
 
   const body = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}) as { summary?: unknown; question?: string }
   if (!body.summary || typeof body.summary !== 'object') return res.status(400).json({ error: 'Falta el resumen' })

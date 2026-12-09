@@ -54,7 +54,6 @@ Necesitas dos servicios con plan gratuito: **Supabase** (base de datos, usuarios
 3. En **Environment Variables** añade:
    - `VITE_SUPABASE_URL` → la *Project URL*
    - `VITE_SUPABASE_ANON_KEY` → la clave *anon public*
-   - `GEMINI_API_KEY` → opcional, solo si quieres el asesor IA (ver más abajo)
 4. Pulsa **Deploy**. Tu app quedará en `https://scorentia.vercel.app` (o el nombre libre que te asigne Vercel; puedes cambiarlo en *Settings → Domains*).
 
 Cada vez que se suba un cambio al repositorio, Vercel vuelve a publicar la app solo.
@@ -75,8 +74,9 @@ Cada vez que se suba un cambio al repositorio, Vercel vuelve a publicar la app s
 La sección *Asesor IA* usa **Gemini** de Google con su capa gratuita. Sin la clave, el resto de la app funciona igual (la *Previsión* ya trae recomendaciones calculadas sin IA).
 
 1. Entra en [Google AI Studio](https://aistudio.google.com/apikey) con tu cuenta de Google y pulsa **Create API key**. No hace falta tarjeta.
-2. En Vercel: **Settings → Environment Variables**, añade `GEMINI_API_KEY` con esa clave y vuelve a publicar (**Deployments → ⋯ → Redeploy**).
-3. Opcional: `GEMINI_MODEL` para fijar un modelo concreto (por ejemplo `gemini-flash-latest`, que siempre apunta al flash vigente). Si no lo pones, la app elige sola el modelo *flash* disponible más reciente.
+2. En la app, *Asesor IA*: pega la clave y pulsa **Guardar y activar**. Se guarda en tu base de datos (solo la ves tú) y no sale en las copias de seguridad.
+   - Alternativa: en Vercel, **Settings → Environment Variables** (gratis en el plan Hobby; no confundir con *Environments*, que es de pago), añade `GEMINI_API_KEY` y vuelve a publicar. Si existe, tiene prioridad sobre la clave guardada en la app.
+3. Opcional, solo en Vercel: `GEMINI_MODEL` para fijar un modelo concreto (por ejemplo `gemini-flash-latest`, que siempre apunta al flash vigente). Si no lo pones, la app elige sola el modelo *flash* disponible más reciente.
 
 Qué se envía: un **resumen anónimo y agregado** (totales por trimestre y categoría, sin nombres de clientes, NIF, IBAN ni direcciones). Puedes ver exactamente qué se manda en *Asesor IA → Ver los datos que se envían*, también antes de activarlo. Ten en cuenta que en la capa gratuita Google puede usar lo que le envías para mejorar sus productos.
 
@@ -92,7 +92,7 @@ La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisi�
 
 **«Could not find the … column» o «relation … does not exist».** La base de datos es de una versión anterior. La solución es la misma: vuelve a ejecutar `schema.sql`.
 
-**El asesor dice que falta la clave.** Añade `GEMINI_API_KEY` en Vercel y vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
+**El asesor dice que falta la clave.** Pégala en *Asesor IA → Clave de Gemini*. Si la pusiste en Vercel, vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
 
 ---
 

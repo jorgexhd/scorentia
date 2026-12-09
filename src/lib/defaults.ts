@@ -94,7 +94,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   },
   reta: { base: null, monthly_quota: null, flat_rate_until: null },
   forecast: { method: 'run_rate', extra_income: 0, extra_expenses: 0, pension: 0 },
-  ai: { enabled: false, last: null },
+  ai: { enabled: false, api_key: '', last: null },
   filings: {},
   income_categories: DEFAULT_INCOME_CATEGORIES,
   expense_categories: DEFAULT_EXPENSE_CATEGORIES,

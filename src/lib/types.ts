@@ -88,6 +88,8 @@ export interface SettingsData {
   /** Asesor con IA (opcional). */
   ai: {
     enabled: boolean
+    /** Clave de Gemini guardada en tu base de datos (alternativa a GEMINI_API_KEY en Vercel). */
+    api_key?: string
     last: { at: string; text: string; sources: { title: string; url: string }[]; grounded: boolean } | null
   }
   income_categories: Category[]
