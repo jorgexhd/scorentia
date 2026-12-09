@@ -12,7 +12,7 @@ import { EXPENSE_PAY_STATE, EXPENSE_REGIME } from '@/lib/labels'
 import { advance, FREQ_LABEL, generateRecurring } from '@/lib/recurring'
 import { ASSET_TYPES, expensePayState, expenseTotals } from '@/lib/tax'
 import type { AssetType, Expense, ExpenseRegime, FileRow, Recurrence } from '@/lib/types'
-import { AmountInput, Badge, Button, Checkbox, Input, Select, Switch, Textarea } from '../ui'
+import { AmountInput, Badge, Button, Checkbox, Input, Segmented, Select, Switch, Textarea } from '../ui'
 import { Drawer, useConfirm } from '../ui/overlay'
 import { ContactSelect, ProjectSelect } from '../ContactForm'
 import { DropZone, FileLine, FilePreview, useFileActions } from '../files'
@@ -43,6 +43,7 @@ export function blankExpense(vat: number): Expense {
     tags: [],
     recurrence: null,
     template_id: null,
+    meta: {},
   }
 }
 
@@ -98,7 +99,7 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
       for (const f of pending) await upload(f, { entity_type: 'expense', entity_id: saved.id, project_id: e!.project_id, kind: 'receipt' })
       if (!persisted && !isTemplate && markPaid) {
         const tt = expenseTotals(e!)
-        await mm.create({ account_id: account || null, date: e!.date, amount: -tt.totalEur, doc_amount: tt.total, concept: e!.concept, invoice_id: null, expense_id: saved.id, kind: 'payment', transfer_id: null, notes: null })
+        await mm.create({ account_id: account || null, date: e!.date, amount: -tt.totalEur, doc_amount: tt.total, concept: e!.concept, invoice_id: null, expense_id: saved.id, kind: 'payment', transfer_id: null, payroll_id: null, notes: null })
       }
       if (isTemplate) {
         const n = await generateRecurring()
@@ -156,6 +157,8 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
               set({
                 contact_id: id,
                 tax_regime: zone === 'ES' ? 'national' : zone === 'EU' ? 'eu_reverse' : 'import_reverse',
+                vat_rate: zone === 'ES' ? e.vat_rate : e.vat_rate || settings.taxes.vat_default,
+                meta: zone === 'EU' ? { ...(e.meta ?? {}), eu_kind: e.meta?.eu_kind ?? 'services' } : e.meta,
                 currency: c?.currency ?? e.currency,
                 exchange_rate: c?.currency && c.currency !== e.currency ? 1 : e.exchange_rate,
               })
@@ -170,10 +173,48 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
         <div className="rounded-card border border-border-soft p-4 space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <AmountInput label="Base imponible" value={e.base} onChange={(n) => set({ base: n })} currency={e.currency} />
-            <Select label="IVA" value={String(e.vat_rate)} onChange={(ev) => set({ vat_rate: Number(ev.target.value) })} options={[21, 10, 4, 0].map((v) => ({ value: String(v), label: `${v} %` }))} />
+            <Select
+              label={e.tax_regime === 'eu_reverse' || e.tax_regime === 'import_reverse' ? 'IVA a autoliquidar (tipo español)' : 'IVA'}
+              value={String(e.vat_rate)}
+              onChange={(ev) => set({ vat_rate: Number(ev.target.value) })}
+              options={[21, 10, 4, 0].map((v) => ({ value: String(v), label: `${v} %` }))}
+              disabled={e.tax_regime === 'no_vat'}
+            />
             <Select label="Retención IRPF practicada" value={String(e.irpf_rate)} onChange={(ev) => set({ irpf_rate: Number(ev.target.value) })} options={[0, 7, 15, 19].map((v) => ({ value: String(v), label: v ? `${v} %` : 'Sin retención' }))} hint={e.irpf_rate ? (e.category === 'alquiler' ? 'Se declara en el modelo 115' : 'Se declara en el modelo 111') : undefined} />
           </div>
-          <Select label="Tipo de operación" value={e.tax_regime} onChange={(ev) => set({ tax_regime: ev.target.value as ExpenseRegime })} options={(Object.keys(EXPENSE_REGIME) as ExpenseRegime[]).map((r) => ({ value: r, label: EXPENSE_REGIME[r].label }))} hint={EXPENSE_REGIME[e.tax_regime].hint} />
+          <Select
+            label="Tipo de operación"
+            value={e.tax_regime}
+            onChange={(ev) => {
+              const r = ev.target.value as ExpenseRegime
+              set({ tax_regime: r, meta: r === 'eu_reverse' ? { ...(e.meta ?? {}), eu_kind: e.meta?.eu_kind ?? 'services' } : e.meta })
+            }}
+            options={(Object.keys(EXPENSE_REGIME) as ExpenseRegime[]).map((r) => ({ value: r, label: EXPENSE_REGIME[r].label }))}
+            hint={EXPENSE_REGIME[e.tax_regime].hint}
+          />
+          {e.tax_regime === 'eu_reverse' && (
+            <div className="space-y-2 rounded-md bg-raised/60 p-3">
+              <div className="text-[12px] font-medium text-muted">¿Qué has comprado?</div>
+              <Segmented
+                value={e.meta?.eu_kind ?? 'services'}
+                onChange={(v) => set({ meta: { ...(e.meta ?? {}), eu_kind: v } })}
+                options={[
+                  { value: 'services', label: 'Servicios o descargas' },
+                  { value: 'goods', label: 'Bienes físicos' },
+                ]}
+                size="sm"
+              />
+              <p className="text-[12px] leading-relaxed text-faint">
+                {e.meta?.eu_kind === 'goods'
+                  ? 'Equipo enviado desde otro país de la UE (p. ej. un sintetizador de una tienda alemana). En el 303 va a las casillas 36-39 y en el 349 con clave A.'
+                  : 'Plugins, librerías, software, suscripciones, mezcla o máster de un profesional de la UE. En el 303 el IVA deducible va a las casillas 28-31 y en el 349 con clave I.'}
+                {!settings.taxes.roi && ' Para que te facturen sin IVA tienes que estar en el ROI: márcalo en Ajustes → Impuestos si ya lo estás.'}
+              </p>
+              <p className="text-[12px] leading-relaxed text-faint">
+                Si la factura trae IVA de otro país (p. ej. un 19 % alemán), no es este caso: ese IVA no se deduce en el 303. Regístralo como «Sin IVA» con el total como base.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Input label="Afectación a la actividad (%)" type="number" min={0} max={100} value={e.deductible_pct} onChange={(ev) => set({ deductible_pct: Number(ev.target.value) })} hint="p. ej. 30 % para suministros del hogar" />
             <Select label="Moneda" value={e.currency} onChange={(ev) => set({ currency: ev.target.value, exchange_rate: 1 })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
@@ -182,7 +223,7 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
           <Checkbox checked={e.vat_deductible} onChange={(v) => set({ vat_deductible: v })} label="IVA deducible" hint="Desmárcalo si el IVA no es deducible (se suma al gasto en el IRPF)" />
           <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-md bg-raised/60 p-3 text-[13px] md:grid-cols-4">
             <Mini label="Base" value={money(t.base, e.currency)} />
-            <Mini label={e.tax_regime === 'national' ? 'IVA' : 'IVA autoliquidado'} value={money(e.tax_regime === 'national' ? t.vat : t.ispVat, e.currency)} />
+            <Mini label={e.tax_regime === 'national' ? 'IVA' : e.tax_regime === 'no_vat' ? 'IVA' : 'IVA autoliquidado (+ y −)'} value={money(e.tax_regime === 'national' ? t.vat : t.ispVat, e.currency)} />
             {t.irpf > 0 && <Mini label="Retención" value={`-${money(t.irpf, e.currency)}`} />}
             <Mini label="Total a pagar" value={money(t.total, e.currency)} strong />
             <Mini label="IVA deducible" value={money(t.deductibleVatEur)} />

@@ -248,7 +248,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       onClick={() => onChange(!checked)}
       className={cn('relative h-5 w-9 rounded-full transition-colors duration-150 shrink-0', checked ? 'bg-accent' : 'bg-border')}
     >
-      <span className={cn('absolute top-0.5 size-4 rounded-full bg-panel transition-transform duration-150 shadow-sm', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
+      <span className={cn('absolute left-0 top-0.5 size-4 rounded-full bg-panel transition-transform duration-150 shadow-sm', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
     </button>
   )
 }

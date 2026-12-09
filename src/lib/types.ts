@@ -25,6 +25,8 @@ export interface SettingsData {
     name: string
     legal_name: string
     tax_id: string
+    /** NIF-IVA (ES + NIF) para operaciones intracomunitarias. */
+    vat_number: string
     address: string
     city: string
     postal_code: string
@@ -48,7 +50,9 @@ export interface SettingsData {
   }
   taxes: {
     vat_default: number
-    irpf_retention: number // retención que te practican clientes españoles (15 / 7)
+    irpf_retention: number // retención que te practican clientes españoles (7 los tres primeros años, luego 15)
+    /** Fecha de alta en la actividad (para saber hasta cuándo aplica el 7 %). */
+    activity_start: string | null
     model130_rate: number // 20 %
     foreign_reserve_rate: number // reserva por ingresos sin retención (clientes EE. UU., etc.)
     hard_to_justify: boolean
@@ -56,6 +60,35 @@ export interface SettingsData {
     hard_to_justify_cap: number
     art110_deduction: boolean
     region_note: string
+    /** Inscrito en el Registro de Operadores Intracomunitarios (ROI / VIES). */
+    roi: boolean
+    /** Comunidad autónoma para la escala autonómica del IRPF. */
+    region: RegionId
+    /** Escala autonómica personalizada: [hasta, tipo %]. */
+    region_scale: [number | null, number][]
+    descendants: number
+    descendants_under3: number
+  }
+  /** Cotización al RETA (autónomos). */
+  reta: {
+    /** Base de cotización elegida (€/mes). Si es null se deduce de la cuota. */
+    base: number | null
+    /** Cuota mensual que pagas ahora. */
+    monthly_quota: number | null
+    /** Fin de la tarifa plana, si la tienes. */
+    flat_rate_until: string | null
+  }
+  /** Supuestos de la previsión fiscal. */
+  forecast: {
+    method: 'run_rate' | 'registered'
+    extra_income: number
+    extra_expenses: number
+    pension: number
+  }
+  /** Asesor con IA (opcional). */
+  ai: {
+    enabled: boolean
+    last: { at: string; text: string; sources: { title: string; url: string }[]; grounded: boolean } | null
   }
   income_categories: Category[]
   expense_categories: Category[]
@@ -70,7 +103,11 @@ export interface Filing {
   filed_at: string
   amount: number
   movement_id: string | null
+  /** 303 del 4T con resultado negativo: true = se pidió devolución (no se arrastra al año siguiente). */
+  refund?: boolean
 }
+
+export type RegionId = 'generic' | 'madrid' | 'cataluna' | 'andalucia' | 'valencia' | 'custom'
 
 export interface SettingsRow extends BaseRow {
   data: SettingsData
@@ -169,7 +206,7 @@ export interface Item extends BaseRow {
 }
 
 export type FileKind = 'brief' | 'version' | 'stem' | 'reference' | 'contract' | 'receipt' | 'statement' | 'other'
-export type EntityType = 'project' | 'item' | 'invoice' | 'expense' | 'contact' | 'settings'
+export type EntityType = 'project' | 'item' | 'invoice' | 'expense' | 'contact' | 'settings' | 'payroll'
 
 export interface FileRow extends BaseRow {
   entity_type: EntityType
@@ -254,6 +291,11 @@ export interface Recurrence {
   active: boolean
 }
 
+export interface ExpenseMeta {
+  /** Compra intracomunitaria: bienes (349 clave A) o servicios (349 clave I). */
+  eu_kind?: 'goods' | 'services'
+}
+
 export interface Expense extends BaseRow {
   contact_id: UUID | null
   project_id: UUID | null
@@ -277,6 +319,29 @@ export interface Expense extends BaseRow {
   tags: string[]
   recurrence: Recurrence | null
   template_id: UUID | null
+  meta: ExpenseMeta | null
+}
+
+/* ───────────── Nóminas ───────────── */
+
+export type PayrollKind = 'payslip' | 'extra' | 'settlement' | 'certificate'
+
+export interface Payroll extends BaseRow {
+  employer_id: UUID | null
+  employer_name: string | null
+  employer_tax_id: string | null
+  kind: PayrollKind
+  date: ISODate // fecha de cobro
+  period_start: ISODate | null
+  period_end: ISODate | null
+  gross: number // devengos dinerarios sujetos
+  in_kind: number // retribución en especie
+  exempt: number // dietas e indemnizaciones exentas
+  ss_employee: number // cotización a cargo del trabajador
+  irpf_withheld: number
+  irpf_rate: number | null
+  net: number
+  notes: string | null
 }
 
 /* ───────────── Tesorería ───────────── */
@@ -300,8 +365,9 @@ export interface Movement extends BaseRow {
   invoice_id: UUID | null
   expense_id: UUID | null
   doc_amount: number | null // importe aplicado al documento en su divisa
-  kind: 'payment' | 'manual' | 'transfer' | 'tax'
+  kind: 'payment' | 'manual' | 'transfer' | 'tax' | 'payroll'
   transfer_id: UUID | null
+  payroll_id: UUID | null
   notes: string | null
 }
 
@@ -321,6 +387,7 @@ export interface Tables {
   expenses: Expense
   accounts: Account
   movements: Movement
+  payrolls: Payroll
 }
 export type TableName = keyof Tables
 
@@ -354,12 +421,16 @@ export const TABLE_COLUMNS: Record<TableName, readonly string[]> = {
   expenses: [
     ...base, 'contact_id', 'project_id', 'date', 'due_date', 'number', 'concept', 'category', 'base', 'vat_rate',
     'irpf_rate', 'tax_regime', 'deductible_pct', 'vat_deductible', 'currency', 'exchange_rate', 'is_asset',
-    'asset_type', 'asset_rate', 'notes', 'tags', 'recurrence', 'template_id',
+    'asset_type', 'asset_rate', 'notes', 'tags', 'recurrence', 'template_id', 'meta',
   ],
   accounts: [...base, 'name', 'kind', 'iban', 'currency', 'initial_balance', 'initial_date', 'color', 'archived'],
   movements: [
     ...base, 'account_id', 'date', 'amount', 'concept', 'invoice_id', 'expense_id', 'doc_amount', 'kind',
-    'transfer_id', 'notes',
+    'transfer_id', 'payroll_id', 'notes',
+  ],
+  payrolls: [
+    ...base, 'employer_id', 'employer_name', 'employer_tax_id', 'kind', 'date', 'period_start', 'period_end', 'gross',
+    'in_kind', 'exempt', 'ss_employee', 'irpf_withheld', 'irpf_rate', 'net', 'notes',
   ],
 }
 
@@ -385,6 +456,8 @@ export const RELATIONS: { table: TableName; fk: string; ref: TableName; onDelete
   { table: 'movements', fk: 'account_id', ref: 'accounts', onDelete: 'set null' },
   { table: 'movements', fk: 'invoice_id', ref: 'sales_docs', onDelete: 'cascade' },
   { table: 'movements', fk: 'expense_id', ref: 'expenses', onDelete: 'cascade' },
+  { table: 'movements', fk: 'payroll_id', ref: 'payrolls', onDelete: 'cascade' },
+  { table: 'payrolls', fk: 'employer_id', ref: 'contacts', onDelete: 'set null' },
 ]
 
 export const ALL_TABLES = Object.keys(TABLE_COLUMNS) as TableName[]

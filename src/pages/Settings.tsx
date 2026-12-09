@@ -11,9 +11,10 @@ import { db, storagePath, uid } from '@/lib/db'
 import { downloadBlob } from '@/lib/csv'
 import { COUNTRY_OPTIONS } from '@/lib/countries'
 import { DEFAULT_SETTINGS, defaultWorkflowSeed } from '@/lib/defaults'
-import { cn, todayISO } from '@/lib/format'
+import { cn, fmtDate, todayISO } from '@/lib/format'
+import { REGION_OPTIONS, reducedRetentionUntil } from '@/lib/irpf'
 import { formatCode } from '@/lib/sales'
-import { ALL_TABLES, type Category, type SettingsData, type TableName } from '@/lib/types'
+import { ALL_TABLES, type Category, type RegionId, type SettingsData, type TableName } from '@/lib/types'
 import { Button, Card, CardHeader, Checkbox, Input, Select, Textarea } from '@/components/ui'
 import { useConfirm } from '@/components/ui/overlay'
 import { WorkflowEditor } from '@/components/projects/WorkflowEditor'
@@ -31,7 +32,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Building2 }[] = [
 ]
 
 /** Orden de inserción respetando claves foráneas. */
-const IMPORT_ORDER: TableName[] = ['settings', 'contacts', 'stages', 'workflows', 'workflow_statuses', 'accounts', 'projects', 'items', 'sales_docs', 'expenses', 'movements', 'files', 'activity']
+const IMPORT_ORDER: TableName[] = ['settings', 'contacts', 'stages', 'workflows', 'workflow_statuses', 'accounts', 'projects', 'items', 'sales_docs', 'expenses', 'payrolls', 'movements', 'files', 'activity']
 
 export default function Settings() {
   const [params, setParams] = useSearchParams()
@@ -148,6 +149,14 @@ function ProfileSection() {
           <Input label="Nombre artístico o comercial" value={p.name} onChange={(e) => set({ name: e.target.value })} />
           <Input label="Nombre y apellidos (razón social)" value={p.legal_name} onChange={(e) => set({ legal_name: e.target.value })} />
           <Input label="NIF" value={p.tax_id} onChange={(e) => set({ tax_id: e.target.value.toUpperCase() })} className="mono" />
+          <Input
+            label="NIF-IVA (operador intracomunitario)"
+            value={p.vat_number}
+            onChange={(e) => set({ vat_number: e.target.value.toUpperCase().replace(/\s/g, '') })}
+            placeholder={p.tax_id ? `ES${p.tax_id}` : 'ES12345678Z'}
+            className="mono"
+            hint="Se imprime en las facturas a clientes de la UE"
+          />
           <Input label="Email de facturación" type="email" value={p.email} onChange={(e) => set({ email: e.target.value })} />
           <Input label="Dirección" value={p.address} onChange={(e) => set({ address: e.target.value })} wrapClass="md:col-span-2" />
           <div className="grid grid-cols-3 gap-3 md:col-span-2">
@@ -317,32 +326,115 @@ function CategoriesSection() {
 /* ───────────── Impuestos ───────────── */
 
 function TaxesSection() {
-  const { draft: t, setDraft, dirty, commit, saving, settings } = useDraft('taxes')
+  const { draft: t, setDraft, dirty, commit, saving, settings, save } = useDraft('taxes')
+  const reta = useDraft('reta')
   const set = (patch: Partial<SettingsData['taxes']>) => setDraft({ ...t, ...patch })
+  const setReta = (patch: Partial<SettingsData['reta']>) => reta.setDraft({ ...reta.draft, ...patch })
+  const until = reducedRetentionUntil(t.activity_start)
+  const today = todayISO()
+  const scaleRows = t.region_scale?.length ? t.region_scale : ([[12450, 9.5], [20200, 12], [35200, 15], [60000, 18.5], [null, 22.5]] as [number | null, number][])
+  const setRow = (i: number, v: [number | null, number]) => set({ region_scale: scaleRows.map((r, j) => (j === i ? v : r)) })
+  const anyDirty = dirty || reta.dirty
+  const saveAll = async () => {
+    if (dirty && reta.dirty) {
+      await save({ taxes: t, reta: reta.draft })
+      toast.success('Cambios guardados')
+    } else if (dirty) await commit()
+    else await reta.commit()
+  }
   return (
     <>
-      <Section title="IVA y retenciones" subtitle="Valores que se aplican por defecto al crear facturas">
+      <Section title="Tu situación" subtitle="Se usa para las retenciones, la previsión de la renta y los avisos">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <Select
-            label="IVA general"
-            value={String(t.vat_default)}
-            onChange={(e) => set({ vat_default: Number(e.target.value) })}
-            options={[
-              { value: '21', label: '21 %' },
-              { value: '10', label: '10 %' },
-              { value: '0', label: 'Exento (0 %)' },
-            ]}
+          <Input
+            label="Fecha de alta como autónomo"
+            type="date"
+            value={t.activity_start ?? ''}
+            onChange={(e) => set({ activity_start: e.target.value || null })}
+            hint={until ? (today <= until ? `Puedes aplicar el 7 % hasta el ${fmtDate(until)}` : `El 7 % terminó el ${fmtDate(until)}: ahora corresponde el 15 %`) : 'El 7 % se aplica el año de alta y los dos siguientes'}
           />
           <Select
             label="Retención IRPF que te practican clientes españoles"
             value={String(t.irpf_retention)}
             onChange={(e) => set({ irpf_retention: Number(e.target.value) })}
             options={[
-              { value: '15', label: '15 % (general)' },
               { value: '7', label: '7 % (año de alta y los dos siguientes)' },
+              { value: '15', label: '15 % (general)' },
             ]}
           />
+          <Select
+            label="Comunidad autónoma"
+            value={t.region}
+            onChange={(e) => set({ region: e.target.value as RegionId })}
+            options={REGION_OPTIONS}
+            hint="Para el tramo autonómico del IRPF en la previsión de la renta"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Hijos (mínimo familiar)" type="number" min={0} max={10} value={t.descendants} onChange={(e) => set({ descendants: Math.max(0, Number(e.target.value) || 0) })} />
+            <Input label="Menores de 3 años" type="number" min={0} max={10} value={t.descendants_under3} onChange={(e) => set({ descendants_under3: Math.max(0, Number(e.target.value) || 0) })} />
+          </div>
         </div>
+        {t.region === 'custom' && (
+          <div className="mt-4 rounded-card border border-border p-3">
+            <Input label="Nombre de tu comunidad" value={t.region_note} onChange={(e) => set({ region_note: e.target.value })} placeholder="p. ej. Galicia" wrapClass="max-w-xs mb-3" />
+            <p className="mb-2 text-[12px] text-muted">Escala autonómica: hasta qué base liquidable se aplica cada tipo. Deja vacío el «hasta» del último tramo.</p>
+            <div className="space-y-2">
+              {scaleRows.map(([limit, rate], i) => (
+                <div key={i} className="flex items-end gap-2">
+                  <div className="w-36">
+                    <Input label={i === 0 ? 'Hasta (€)' : undefined} type="number" min={0} value={limit ?? ''} placeholder="sin límite" onChange={(e) => setRow(i, [e.target.value ? Number(e.target.value) : null, rate])} aria-label="Hasta" />
+                  </div>
+                  <div className="w-28">
+                    <Input label={i === 0 ? 'Tipo (%)' : undefined} type="number" min={0} max={40} step={0.01} value={rate} onChange={(e) => setRow(i, [limit, Number(e.target.value) || 0])} aria-label="Tipo" />
+                  </div>
+                  <Button size="sm" variant="ghost" aria-label="Quitar tramo" onClick={() => set({ region_scale: scaleRows.filter((_, j) => j !== i) })}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              ))}
+              <Button size="sm" variant="ghost" onClick={() => set({ region_scale: [...scaleRows, [null, scaleRows[scaleRows.length - 1]?.[1] ?? 20]] })}>
+                <Plus className="size-4" /> Añadir tramo
+              </Button>
+            </div>
+          </div>
+        )}
+        <p className="mt-3 text-[12px] leading-relaxed text-faint">
+          La renta suma dos mitades: la escala estatal (igual en toda España) y la de tu comunidad, que cambia según dónde vivas. Las escalas incluidas son las vigentes en 2025; revísalas cada año.
+        </p>
+      </Section>
+
+      <Section title="Operaciones con la Unión Europea" subtitle="Compras a proveedores de la UE con IVA 0 % y ventas a clientes de la UE">
+        <div className="space-y-3">
+          <Checkbox
+            checked={t.roi}
+            onChange={(v) => set({ roi: v })}
+            label="Estoy dado de alta como operador intracomunitario (ROI / VIES)"
+            hint="Los proveedores de la UE te facturan sin IVA y tú lo autoliquidas en el 303 (se suma y se resta, sin coste). Se declaran también en el 349."
+          />
+          <p className="text-[12px] text-faint">Tu NIF-IVA (ES + NIF) se configura en Perfil fiscal y aparece en las facturas a clientes de la UE.</p>
+        </div>
+      </Section>
+
+      <Section title="Cuota de autónomos" subtitle="Para calcular tu tramo, la regularización y la cuota recomendada (en Previsión)">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Input label="Cuota mensual que pagas (€)" type="number" min={0} step={0.01} value={reta.draft.monthly_quota ?? ''} onChange={(e) => setReta({ monthly_quota: e.target.value ? Number(e.target.value) : null })} />
+          <Input label="Base de cotización (€/mes)" type="number" min={0} step={0.01} value={reta.draft.base ?? ''} onChange={(e) => setReta({ base: e.target.value ? Number(e.target.value) : null })} hint="Opcional: viene en tu recibo. Si la dejas vacía, se deduce de la cuota" />
+          <Input label="Tarifa plana hasta" type="date" value={reta.draft.flat_rate_until ?? ''} onChange={(e) => setReta({ flat_rate_until: e.target.value || null })} hint="Déjalo vacío si no la tienes" />
+        </div>
+      </Section>
+
+      <Section title="IVA" subtitle="Valor que se aplica por defecto al crear facturas">
+        <Select
+          label="IVA general"
+          value={String(t.vat_default)}
+          onChange={(e) => set({ vat_default: Number(e.target.value) })}
+          wrapClass="max-w-xs"
+          options={[
+            { value: '21', label: '21 %' },
+            { value: '10', label: '10 %' },
+            { value: '0', label: 'Exento (0 %)' },
+          ]}
+        />
       </Section>
 
       <Section title="Modelo 130 y reserva por clientes extranjeros" subtitle="Los clientes de EE. UU. y otros países no retienen IRPF: ese impuesto lo adelantas tú cada trimestre.">
@@ -359,7 +451,7 @@ function TaxesSection() {
           />
         </div>
         <p className="mt-3 text-[12px] leading-relaxed text-faint">
-          El 20 % sobre la base es una aproximación prudente: el 130 se calcula sobre el beneficio (ingresos − gastos), así que con gastos la cantidad real será menor. Si además quieres provisionar la renta anual, súbelo al 25–30 %.
+          El 20 % es lo que pide el 130. Si además quieres cubrir la diferencia de la renta, en Previsión verás el porcentaje recomendado según tu tipo marginal.
         </p>
       </Section>
 
@@ -373,10 +465,17 @@ function TaxesSection() {
             </div>
           )}
           <Checkbox checked={t.art110_deduction} onChange={(v) => set({ art110_deduction: v })} label="Deducción del art. 110.3.c) en el 130" hint="Hasta 100 € por trimestre si tu rendimiento neto del año anterior no superó 12.000 €" />
-          <Input label="Comunidad autónoma (nota)" value={t.region_note} onChange={(e) => set({ region_note: e.target.value })} placeholder="p. ej. Comunidad de Madrid" wrapClass="max-w-md" hint="Solo informativo: la estimación de la renta usa una escala general aproximada" />
         </div>
       </Section>
-      <SaveBar dirty={dirty} saving={saving} onSave={commit} onReset={() => setDraft(settings.taxes)} />
+      <SaveBar
+        dirty={anyDirty}
+        saving={saving || reta.saving}
+        onSave={saveAll}
+        onReset={() => {
+          setDraft(settings.taxes)
+          reta.setDraft(settings.reta)
+        }}
+      />
     </>
   )
 }

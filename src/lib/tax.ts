@@ -2,7 +2,8 @@
 // Todos los cálculos son orientativos y se basan en los registros introducidos.
 import { countryZone } from './countries'
 import { round2 } from './format'
-import type { AssetType, Contact, DocLine, Expense, Movement, SalesDoc, SettingsData } from './types'
+import { rentaCalc, workIncome, type RentaResult } from './irpf'
+import type { AssetType, Contact, DocLine, Expense, Movement, Payroll, SalesDoc, SettingsData } from './types'
 
 /* ───────────── Periodos ───────────── */
 
@@ -217,6 +218,12 @@ export interface FinanceCtx {
   movements: Movement[]
   contacts: Contact[]
   settings: SettingsData
+  payrolls?: Payroll[]
+}
+
+/** Compra intracomunitaria de bienes (si no se indica, se trata como servicio). */
+export function isEuGoods(e: Expense) {
+  return e.tax_regime === 'eu_reverse' && e.meta?.eu_kind === 'goods'
 }
 
 function contactMap(ctx: FinanceCtx) {
@@ -293,9 +300,12 @@ export function model303Raw(ctx: FinanceCtx, year: number, q: Quarter): Omit<Mod
       bucket.base += dedBase
       bucket.vat += t.deductibleVatEur
     } else if (e.tax_regime === 'eu_reverse') {
+      // 10/11 incluye bienes y servicios; el IVA deducible de los bienes va a 36-39 y el
+      // de los servicios a 28-31 (operaciones interiores), según las instrucciones del 303.
       intraAdq.base += t.baseEur
       intraAdq.vat += t.ispVatEur
-      const bucket = e.is_asset ? intraInversion : intraCorriente
+      const goods = isEuGoods(e)
+      const bucket = goods ? (e.is_asset ? intraInversion : intraCorriente) : e.is_asset ? interiorInversion : interiorCorriente
       bucket.base += dedBase
       bucket.vat += t.deductibleVatEur
     } else if (e.tax_regime === 'import_reverse') {
@@ -327,9 +337,38 @@ export function model303Raw(ctx: FinanceCtx, year: number, q: Quarter): Omit<Mod
   }
 }
 
-/** 303 con compensación de cuotas negativas de trimestres anteriores del mismo año. */
+const cache303 = new WeakMap<FinanceCtx, Map<string, Model303>>()
+const firstYearCache = new WeakMap<FinanceCtx, number>()
+
+function firstDataYear(ctx: FinanceCtx) {
+  let y = firstYearCache.get(ctx)
+  if (y === undefined) {
+    const dates = [...ctx.docs.map((d) => d.issue_date), ...ctx.expenses.map((e) => e.date)].filter(Boolean)
+    y = dates.length ? Number(dates.reduce((a, b) => (a < b ? a : b)).slice(0, 4)) : new Date().getFullYear()
+    firstYearCache.set(ctx, y)
+  }
+  return y
+}
+
+/**
+ * IVA a compensar que llega del 4T del año anterior. Si en ese 4T se pidió la
+ * devolución (se marca al presentar el 303), no se arrastra.
+ */
+export function carryIn303(ctx: FinanceCtx, year: number) {
+  const prev = year - 1
+  if (prev < firstDataYear(ctx)) return 0
+  if (ctx.settings.filings?.[`303-${prev}-4`]?.refund) return 0
+  return model303(ctx, prev, 4).pendienteCompensar
+}
+
+/** 303 con compensación de cuotas negativas de trimestres anteriores (también del año anterior). */
 export function model303(ctx: FinanceCtx, year: number, q: Quarter): Model303 {
-  let pending = 0
+  const key = `${year}-${q}`
+  let cache = cache303.get(ctx)
+  if (!cache) cache303.set(ctx, (cache = new Map()))
+  const hit = cache.get(key)
+  if (hit) return hit
+  let pending = carryIn303(ctx, year)
   let out: Model303 | null = null
   for (let i = 1 as Quarter; i <= q; i = (i + 1) as Quarter) {
     const raw = model303Raw(ctx, year, i)
@@ -346,6 +385,7 @@ export function model303(ctx: FinanceCtx, year: number, q: Quarter): Model303 {
     }
     out = { ...raw, compensadoAnterior: compensado, pendienteCompensar: pending, resultadoFinal: round2(final) }
   }
+  cache.set(key, out!)
   return out!
 }
 
@@ -501,10 +541,17 @@ export function withholdingModel(ctx: FinanceCtx, year: number, q: Quarter, kind
 
 /* ───────────── Modelo 349 · operaciones intracomunitarias ───────────── */
 
+export type Key349 = 'S' | 'I' | 'A'
+export const KEY349_LABEL: Record<Key349, string> = {
+  S: 'Servicios prestados',
+  I: 'Servicios adquiridos',
+  A: 'Bienes adquiridos',
+}
+
 export function model349(ctx: FinanceCtx, year: number, q: Quarter) {
   const range = quarterRange(year, q)
   const cm = contactMap(ctx)
-  const rows = new Map<string, { contact: Contact | undefined; key: 'S' | 'I'; base: number }>()
+  const rows = new Map<string, { contact: Contact | undefined; key: Key349; base: number }>()
   for (const d of incomeDocsIn(ctx, range).filter((d) => d.tax_regime === 'eu_reverse')) {
     const k = `S-${d.contact_id}`
     const cur = rows.get(k) ?? { contact: d.contact_id ? cm.get(d.contact_id) : undefined, key: 'S' as const, base: 0 }
@@ -512,8 +559,9 @@ export function model349(ctx: FinanceCtx, year: number, q: Quarter) {
     rows.set(k, cur)
   }
   for (const e of expensesIn(ctx, range).filter((e) => e.tax_regime === 'eu_reverse')) {
-    const k = `I-${e.contact_id}`
-    const cur = rows.get(k) ?? { contact: e.contact_id ? cm.get(e.contact_id) : undefined, key: 'I' as const, base: 0 }
+    const key: Key349 = isEuGoods(e) ? 'A' : 'I'
+    const k = `${key}-${e.contact_id}`
+    const cur = rows.get(k) ?? { contact: e.contact_id ? cm.get(e.contact_id) : undefined, key, base: 0 }
     cur.base = round2(cur.base + expenseTotals(e).baseEur)
     rows.set(k, cur)
   }
@@ -575,24 +623,41 @@ export function model390(ctx: FinanceCtx, year: number) {
 
 /* ───────────── Renta anual (modelo 100) · estimación orientativa ───────────── */
 
-// Escala general aproximada (estatal + autonómica tipo). Cada comunidad tiene su escala.
-const IRPF_SCALE: [number, number][] = [
-  [12450, 19],
-  [20200, 24],
-  [35200, 30],
-  [60000, 37],
-  [300000, 45],
-  [Infinity, 47],
-]
-export function scaleTax(base: number) {
-  let tax = 0
-  let prev = 0
-  for (const [limit, rate] of IRPF_SCALE) {
-    if (base <= prev) break
-    tax += ((Math.min(base, limit) - prev) * rate) / 100
-    prev = limit
+/** Totales de la actividad en un intervalo (criterio IRPF). */
+export function activityTotals(ctx: FinanceCtx, range: [string, string]) {
+  let ingresos = 0
+  let retenciones = 0
+  let extranjeras = 0
+  let conRet = 0
+  for (const d of incomeDocsIn(ctx, range)) {
+    const t = docTotals(d)
+    ingresos += t.baseEur
+    retenciones += t.irpfEur
+    extranjeras += t.withholdingEur
+    if (t.irpfEur !== 0) conRet += t.baseEur
   }
-  return round2(tax)
+  let gastos = 0
+  let cuotasReta = 0
+  for (const e of expensesIn(ctx, range)) {
+    const t = expenseTotals(e)
+    gastos += t.irpfExpenseEur
+    if (e.category === 'seguridad_social') cuotasReta += t.irpfExpenseEur
+  }
+  for (const e of ctx.expenses.filter((x) => x.is_asset && isRealExpense(x) && x.date <= range[1])) gastos += amortizationIn(e, range)
+  return {
+    ingresos: round2(ingresos),
+    gastos: round2(gastos),
+    retenciones: round2(retenciones),
+    extranjeras: round2(extranjeras),
+    conRetencion: round2(conRet),
+    cuotasReta: round2(cuotasReta),
+  }
+}
+
+/** Provisión de gastos de difícil justificación sobre un rendimiento previo. */
+export function hardToJustify(settings: SettingsData, preNet: number) {
+  const s = settings.taxes
+  return s.hard_to_justify ? round2(Math.min(Math.max(0, preNet) * (s.hard_to_justify_rate / 100), s.hard_to_justify_cap)) : 0
 }
 
 export function annualNet(ctx: FinanceCtx, year: number) {
@@ -600,31 +665,24 @@ export function annualNet(ctx: FinanceCtx, year: number) {
   return round2(y.ingresos - y.gastosReales - y.amortizaciones - y.dificilJustificacion)
 }
 
-export function annualEstimate(ctx: FinanceCtx, year: number) {
-  const y = ytd130(ctx, year, 4)
-  const rendimiento = round2(y.ingresos - y.gastosReales - y.amortizaciones - y.dificilJustificacion)
-  const minimo = 5550
-  const cuota = round2(Math.max(0, scaleTax(Math.max(0, rendimiento)) - scaleTax(minimo)))
+/** Renta con lo registrado del año (actividad + nóminas + pagos del 130). */
+export function annualEstimate(ctx: FinanceCtx, year: number, pension = ctx.settings.forecast?.pension ?? 0): RentaResult {
+  const a = activityTotals(ctx, yearRange(year))
   let pagos = 0
   for (const q of [1, 2, 3, 4] as Quarter[]) pagos += model130Quarter(ctx, year, q)
-  const extranjeras = round2(
-    incomeDocsIn(ctx, yearRange(year)).reduce((s, d) => s + docTotals(d).withholdingEur, 0),
-  )
-  const dobleImposicion = round2(Math.min(extranjeras, cuota))
-  const resultado = round2(cuota - dobleImposicion - y.retenciones - pagos)
-  return {
-    ingresos: y.ingresos,
-    gastos: round2(y.gastosReales + y.amortizaciones),
-    dificilJustificacion: y.dificilJustificacion,
-    rendimiento,
-    cuota,
-    tipoMedio: rendimiento > 0 ? round2((cuota / rendimiento) * 100) : 0,
-    retenciones: y.retenciones,
-    pagos: round2(pagos),
-    extranjeras,
-    dobleImposicion,
-    resultado,
-  }
+  return rentaCalc({
+    activity: {
+      ingresos: a.ingresos,
+      gastos: a.gastos,
+      dificilJustificacion: hardToJustify(ctx.settings, a.ingresos - a.gastos),
+      retenciones: a.retenciones,
+      extranjeras: a.extranjeras,
+    },
+    work: workIncome(ctx.payrolls ?? [], year),
+    pagos130: round2(pagos),
+    pension,
+    taxes: ctx.settings.taxes,
+  })
 }
 
 /** Importe a ingresar de un trimestre concreto del 130 (no acumulado). */

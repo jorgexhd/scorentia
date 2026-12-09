@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
-import { Toaster } from 'sonner'
+import { QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { Toaster, toast } from 'sonner'
 import { AuthProvider, useAuth } from '@/hooks/useAuth'
 import { useTheme } from '@/hooks/useTheme'
 import { AppShell } from '@/components/layout/AppShell'
@@ -28,9 +28,21 @@ const Contacts = lazy(() => import('@/pages/Contacts'))
 const ContactDetail = lazy(() => import('@/pages/ContactDetail'))
 const Files = lazy(() => import('@/pages/Files'))
 const SettingsPage = lazy(() => import('@/pages/Settings'))
+const Forecast = lazy(() => import('@/pages/Forecast'))
+const Payrolls = lazy(() => import('@/pages/Payrolls'))
+const Advisor = lazy(() => import('@/pages/Advisor'))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
+  // Un único aviso aunque fallen varias tablas a la vez (p. ej. base de datos sin actualizar).
+  queryCache: new QueryCache({
+    onError: (e) =>
+      toast.error('No se han podido cargar los datos', {
+        id: 'load-error',
+        description: e instanceof Error ? e.message : String(e),
+        duration: 12000,
+      }),
+  }),
 })
 
 function Splash() {
@@ -92,6 +104,9 @@ function Gate() {
             <Route path="/gastos" element={<Expenses />} />
             <Route path="/tesoreria" element={<Treasury />} />
             <Route path="/impuestos" element={<Taxes />} />
+            <Route path="/prevision" element={<Forecast />} />
+            <Route path="/nominas" element={<Payrolls />} />
+            <Route path="/asesor" element={<Advisor />} />
             <Route path="/contabilidad" element={<Accounting />} />
             <Route path="/contactos" element={<Contacts />} />
             <Route path="/contactos/:id" element={<ContactDetail />} />

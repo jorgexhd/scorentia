@@ -24,8 +24,20 @@ function clean(table: TableName, row: Record<string, any>) {
   return out
 }
 
+const OUTDATED =
+  'Tu base de datos de Supabase está desactualizada o sin permisos. Abre Supabase → SQL Editor, pega el ' +
+  'archivo supabase/schema.sql actual y ejecútalo (no borra tus datos).'
+
+/** Traduce los errores típicos de una base de datos sin actualizar a algo accionable. */
+export function friendlyDbError(message: string) {
+  if (/permission denied for (table|schema|relation)/i.test(message)) return `${OUTDATED} (${message})`
+  if (/could not find the .* (column|table)|column .* does not exist|relation .* does not exist|schema cache/i.test(message))
+    return `${OUTDATED} (${message})`
+  return message
+}
+
 function fail(error: { message: string } | null) {
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(friendlyDbError(error.message))
 }
 
 const signedCache = new Map<string, { url: string; exp: number }>()

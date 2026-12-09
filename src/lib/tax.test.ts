@@ -16,7 +16,10 @@ import {
   withholdingModel,
   type FinanceCtx,
 } from './tax'
-import { TABLE_COLUMNS, type Contact, type Expense, type SalesDoc } from './types'
+import { TABLE_COLUMNS, type Contact, type Expense, type Payroll, type SalesDoc } from './types'
+import { reducedRetentionUntil, rentaCalc, workIncome, workReduction } from './irpf'
+import { retaAnalysis } from './reta'
+import { forecastYear } from './forecast'
 
 const contact = (id: string, country: string, extra: Partial<Contact> = {}): Contact =>
   ({ id, name: id, country, is_company: true, tax_regime: 'auto', kind: 'client', currency: 'EUR', language: 'es', tags: [], active: true, ...extra }) as Contact
@@ -177,5 +180,125 @@ describe('esquema SQL', () => {
         .filter((c) => c && /^[a-z_]+$/.test(c))
       expect(sqlCols.sort(), table).toEqual([...cols].sort())
     }
+  })
+})
+
+describe('IVA entre años y compras UE', () => {
+  const de = contact('de', 'DE')
+  const base: FinanceCtx = {
+    contacts: [de],
+    settings: DEFAULT_SETTINGS,
+    movements: [],
+    docs: [doc({ issue_date: '2026-02-10', lines: [line(100)] })],
+    expenses: [exp({ date: '2025-11-10', base: 1000 })], // 4T 2025: 210 € de IVA a compensar
+  }
+
+  it('arrastra el IVA a compensar del 4T al año siguiente', () => {
+    expect(model303(base, 2025, 4).resultadoFinal).toBe(-210)
+    const q1 = model303(base, 2026, 1)
+    expect(q1.compensadoAnterior).toBe(21)
+    expect(q1.resultadoFinal).toBe(0)
+    expect(q1.pendienteCompensar).toBe(189)
+  })
+
+  it('no arrastra si en el 4T se pidió la devolución', () => {
+    const ctx = { ...base, settings: { ...DEFAULT_SETTINGS, filings: { '303-2025-4': { filed_at: '2026-01-20', amount: 0, movement_id: null, refund: true } } } }
+    expect(model303(ctx, 2026, 1).resultadoFinal).toBe(21)
+  })
+
+  it('bienes de la UE: casillas 36-37 y clave A del 349; servicios: 28-29 y clave I', () => {
+    const ctx: FinanceCtx = {
+      ...base,
+      docs: [],
+      expenses: [
+        exp({ base: 200, tax_regime: 'eu_reverse', contact_id: 'de', meta: { eu_kind: 'goods' } }),
+        exp({ base: 100, tax_regime: 'eu_reverse', contact_id: 'de', meta: { eu_kind: 'services' } }),
+      ],
+    }
+    const m = model303(ctx, 2026, 1)
+    expect(m.intraAdq).toEqual({ base: 300, vat: 63 })
+    expect(m.intraCorriente).toEqual({ base: 200, vat: 42 })
+    expect(m.interiorCorriente).toEqual({ base: 100, vat: 21 })
+    expect(m.resultado).toBe(0)
+    expect(model349(ctx, 2026, 1).map((r) => `${r.key}:${r.base}`).sort()).toEqual(['A:200', 'I:100'])
+  })
+})
+
+describe('renta: escalas, nóminas y reducciones', () => {
+  const taxes = DEFAULT_SETTINGS.taxes
+  const noWork = workIncome([], 2026)
+  const activity = (net: number) => ({ ingresos: net, gastos: 0, dificilJustificacion: 0, retenciones: 0, extranjeras: 0 })
+
+  it('escala estatal + autonómica general', () => {
+    const r = rentaCalc({ activity: activity(30000), work: noWork, pagos130: 0, pension: 0, taxes })
+    expect(r.cuotaEstatal).toBe(3055.5)
+    expect(r.cuotaAutonomica).toBe(3055.5)
+    expect(r.tipoMarginal).toBe(30)
+  })
+
+  it('escala de la Comunidad de Madrid', () => {
+    const r = rentaCalc({ activity: activity(30000), work: noWork, pagos130: 0, pension: 0, taxes: { ...taxes, region: 'madrid' } })
+    expect(r.cuotaAutonomica).toBe(2675.18)
+  })
+
+  it('nóminas: cotizaciones, 2.000 € y certificado anual en lugar de nóminas sueltas', () => {
+    const p = (x: Partial<Payroll>): Payroll =>
+      ({ id: Math.random().toString(36), kind: 'payslip', date: '2026-03-31', employer_name: 'Empresa', gross: 1500, in_kind: 0, exempt: 0, ss_employee: 100, irpf_withheld: 150, net: 1250, ...x }) as Payroll
+    const slips = [p({}), p({ date: '2026-04-30' })]
+    const w = workIncome(slips, 2026)
+    expect(w.ingresos).toBe(3000)
+    expect(w.cotizaciones).toBe(200)
+    expect(w.otrosGastos).toBe(2000)
+    expect(w.rendimientoNeto).toBe(800)
+    expect(w.retenciones).toBe(300)
+    const withCert = workIncome([...slips, p({ kind: 'certificate', date: '2027-01-20', period_end: '2026-12-31', gross: 18000, ss_employee: 1150, irpf_withheld: 2000 })], 2026)
+    expect(withCert.rows).toHaveLength(1)
+    expect(withCert.ingresos).toBe(18000)
+    expect(workReduction(14000)).toBe(7302)
+    expect(workReduction(25000)).toBe(0)
+  })
+
+  it('la reducción del trabajo no se aplica si la actividad supera 6.500 €', () => {
+    const w = { ...noWork, rows: [], ingresos: 12000, cotizaciones: 760, otrosGastos: 2000, rendimientoNeto: 9240, retenciones: 600 }
+    expect(rentaCalc({ activity: activity(5000), work: w, pagos130: 0, pension: 0, taxes }).trabajo.reduccion).toBe(7302)
+    expect(rentaCalc({ activity: activity(20000), work: w, pagos130: 0, pension: 0, taxes }).trabajo.reduccion).toBe(0)
+  })
+
+  it('el 7 % dura el año de alta y los dos siguientes', () => {
+    expect(reducedRetentionUntil('2024-05-01')).toBe('2026-12-31')
+  })
+})
+
+describe('cuota de autónomos', () => {
+  it('calcula el tramo y la regularización', () => {
+    const r = retaAnalysis({ year: 2026, activityNet: 24000, cuotas: 3600, reta: { base: 950.98, monthly_quota: null, flat_rate_until: null }, activityStart: '2020-01-01' })
+    expect(r.computableYear).toBe(25668)
+    expect(r.computableMonthly).toBe(2139)
+    expect(r.bracket).toMatchObject({ table: 'general', n: 6, min: 1274.51 })
+    expect(r.regularization).toBe(1222.94)
+    expect(r.recommendedQuota).toBe(401.47)
+  })
+
+  it('la tarifa plana no se regulariza', () => {
+    const r = retaAnalysis({ year: 2026, activityNet: 24000, cuotas: 960, reta: { base: 950.98, monthly_quota: null, flat_rate_until: '2027-03-31' }, activityStart: '2026-04-01' })
+    expect(r.months).toBe(9)
+    expect(r.flatMonths).toBe(9)
+    expect(r.regularization).toBe(0)
+  })
+})
+
+describe('previsión', () => {
+  it('con «solo lo registrado» la proyección coincide con lo registrado', () => {
+    const ctx: FinanceCtx = {
+      contacts: [contact('us', 'US')],
+      settings: { ...DEFAULT_SETTINGS, forecast: { ...DEFAULT_SETTINGS.forecast, method: 'registered' } },
+      movements: [],
+      docs: [doc({ contact_id: 'us', tax_regime: 'export', issue_date: '2026-03-10', lines: [line(10000, 0, 0)] })],
+      expenses: [exp({ base: 1000, date: '2026-05-01' })],
+    }
+    const f = forecastYear(ctx, 2026, '2026-12-09')
+    expect(f.projected.ingresos).toBe(10000)
+    expect(f.quarters[0].m130).toBe(1900) // 20 % de (10.000 − 5 % difícil justificación)
+    expect(f.payments.some((p) => p.key === 'renta-2026')).toBe(true)
   })
 })

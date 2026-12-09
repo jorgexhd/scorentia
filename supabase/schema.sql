@@ -215,6 +215,30 @@ create table if not exists public.expenses (
   tags text[] not null default '{}',
   recurrence jsonb,
   template_id uuid references public.expenses(id) on delete set null,
+  meta jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ───────────── Nóminas (trabajo por cuenta ajena, para la renta) ─────────────
+create table if not exists public.payrolls (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  employer_id uuid references public.contacts(id) on delete set null,
+  employer_name text,
+  employer_tax_id text,
+  kind text not null default 'payslip' check (kind in ('payslip','extra','settlement','certificate')),
+  date date not null default current_date,
+  period_start date,
+  period_end date,
+  gross numeric(14,2) not null default 0,
+  in_kind numeric(14,2) not null default 0,
+  exempt numeric(14,2) not null default 0,
+  ss_employee numeric(14,2) not null default 0,
+  irpf_withheld numeric(14,2) not null default 0,
+  irpf_rate numeric(5,2),
+  net numeric(14,2) not null default 0,
+  notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -247,10 +271,16 @@ create table if not exists public.movements (
   doc_amount numeric(14,2),
   kind text not null default 'manual',
   transfer_id uuid,
+  payroll_id uuid references public.payrolls(id) on delete cascade,
   notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- ───────────── Columnas añadidas en versiones posteriores ─────────────
+-- (si ya tenías la base de datos creada, esto las añade sin tocar tus datos)
+alter table public.expenses add column if not exists meta jsonb not null default '{}'::jsonb;
+alter table public.movements add column if not exists payroll_id uuid references public.payrolls(id) on delete cascade;
 
 -- ───────────── Índices ─────────────
 create index if not exists items_project_idx on public.items(project_id);
@@ -262,8 +292,16 @@ create index if not exists sales_docs_user_date_idx on public.sales_docs(user_id
 create index if not exists expenses_user_date_idx on public.expenses(user_id, date);
 create index if not exists movements_invoice_idx on public.movements(invoice_id);
 create index if not exists movements_expense_idx on public.movements(expense_id);
+create index if not exists movements_payroll_idx on public.movements(payroll_id);
+create index if not exists payrolls_user_date_idx on public.payrolls(user_id, date);
 
--- ───────────── updated_at automático + seguridad por filas (RLS) ─────────────
+-- ───────────── Permisos, updated_at automático y seguridad por filas (RLS) ─────────────
+-- Supabase ya no da acceso automático a las tablas nuevas: hay que concederlo
+-- de forma explícita al rol «authenticated» (usuario con sesión iniciada).
+-- Sin estos GRANT aparece «permission denied for table …». Las políticas RLS
+-- siguen limitando cada fila a su dueño; el rol «anon» no tiene acceso.
+grant usage on schema public to authenticated;
+
 create or replace function public.touch_updated_at() returns trigger
 language plpgsql as $$
 begin
@@ -275,8 +313,10 @@ do $$
 declare t text;
 begin
   foreach t in array array['settings','contacts','stages','workflows','workflow_statuses','projects','items',
-                           'files','activity','sales_docs','expenses','accounts','movements']
+                           'files','activity','sales_docs','expenses','accounts','movements','payrolls']
   loop
+    execute format('grant select, insert, update, delete on table public.%I to authenticated', t);
+    execute format('revoke all on table public.%I from anon', t);
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "own_rows" on public.%I', t);
     execute format(

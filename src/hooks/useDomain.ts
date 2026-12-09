@@ -18,9 +18,10 @@ export function useFinance(): { ctx: FinanceCtx; loading: boolean } {
   const { rows: expenses, loading: l2 } = useRows('expenses')
   const { rows: movements, loading: l3 } = useRows('movements')
   const { rows: contacts, loading: l4 } = useRows('contacts')
+  const { rows: payrolls, loading: l6 } = useRows('payrolls')
   const { settings, loading: l5 } = useSettings()
-  const ctx = useMemo(() => ({ docs, expenses, movements, contacts, settings }), [docs, expenses, movements, contacts, settings])
-  return { ctx, loading: l1 || l2 || l3 || l4 || l5 }
+  const ctx = useMemo(() => ({ docs, expenses, movements, contacts, settings, payrolls }), [docs, expenses, movements, contacts, settings, payrolls])
+  return { ctx, loading: l1 || l2 || l3 || l4 || l5 || l6 }
 }
 
 /** Registro de actividad para proyectos y cues. */

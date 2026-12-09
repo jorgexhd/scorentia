@@ -81,6 +81,7 @@ function InvoiceDoc({ doc, contact, settings, logo, rectifiesCode }: { doc: Sale
             <Text style={s.label}>{t.from}</Text>
             <Text style={s.bold}>{p.legal_name || p.name}</Text>
             {p.tax_id ? <Text>{t.taxId}: {p.tax_id}</Text> : null}
+            {p.vat_number && doc.tax_regime !== 'national' ? <Text>{t.vatId}: {p.vat_number}</Text> : null}
             {p.address ? <Text style={s.muted}>{p.address}</Text> : null}
             {(p.postal_code || p.city) && <Text style={s.muted}>{[p.postal_code, p.city, p.province].filter(Boolean).join(' · ')}</Text>}
             <Text style={s.muted}>{countryName(p.country || 'ES')}</Text>

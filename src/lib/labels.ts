@@ -37,8 +37,14 @@ export const DOC_TYPE: Record<DocType, { label: string; plural: string; en: stri
 
 export const EXPENSE_REGIME: Record<ExpenseRegime, { label: string; hint: string }> = {
   national: { label: 'Nacional con IVA', hint: 'Proveedor español: IVA soportado deducible.' },
-  eu_reverse: { label: 'UE · inversión del sujeto pasivo', hint: 'Proveedor de la UE (p. ej. plugins de Alemania). IVA autoliquidado: se declara y se deduce en el 303.' },
-  import_reverse: { label: 'Fuera de la UE · inversión del sujeto pasivo', hint: 'Servicios de empresas no establecidas (p. ej. software de EE. UU.). IVA autoliquidado.' },
+  eu_reverse: {
+    label: 'UE · factura con IVA 0 % (operador intracomunitario)',
+    hint: 'Proveedor de la UE que no te cobra IVA porque tienes NIF-IVA. Tú lo autoliquidas en el 303: se suma y se resta a la vez, sin coste. También va al 349.',
+  },
+  import_reverse: {
+    label: 'Fuera de la UE · servicios (inversión del sujeto pasivo)',
+    hint: 'Software, plugins o suscripciones de empresas de fuera de la UE (p. ej. EE. UU.). IVA autoliquidado en el 303, sin coste. Los bienes físicos importados pagan el IVA en la aduana: regístralos como nacional con el IVA del DUA.',
+  },
   no_vat: { label: 'Sin IVA', hint: 'Cuota de autónomos, seguros, tasas, operaciones exentas…' },
 }
 

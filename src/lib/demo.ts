@@ -32,7 +32,9 @@ export async function loadDemoData() {
   const samples = c({ kind: 'supplier', name: 'Orchestral Samples Co.', legal_name: 'Orchestral Samples Ltd', country: 'GB', currency: 'GBP', language: 'en' })
   const mezcla = c({ kind: 'supplier', name: 'Laura Méndez · Mezcla', legal_name: 'Laura Méndez Ruiz', country: 'ES', tax_id: '12345678Z', is_company: true })
   const asesoria = c({ kind: 'supplier', name: 'Asesoría Lumen', legal_name: 'Lumen Asesores SL', country: 'ES', tax_id: 'B11223344' })
-  const contacts = [northbeam, faro, kraken, pixel, sonora, samples, mezcla, asesoria]
+  const klang = c({ kind: 'supplier', name: 'Klangwerk Musikhaus', legal_name: 'Klangwerk Musikhaus GmbH', country: 'DE', vat_number: 'DE998877665', city: 'Hamburg' })
+  const wellen = c({ kind: 'supplier', name: 'Wellenform Audio', legal_name: 'Wellenform Audio GmbH', country: 'DE', vat_number: 'DE112233445', city: 'Köln', language: 'en' })
+  const contacts = [northbeam, faro, kraken, pixel, sonora, samples, mezcla, asesoria, klang, wellen]
   await db.insertMany('contacts', contacts)
 
   /* ── Cuenta ── */
@@ -171,6 +173,7 @@ export async function loadDemoData() {
       tags: [],
       recurrence: null,
       template_id: null,
+      meta: {},
       concept: '',
       base: 0,
       ...rest,
@@ -189,6 +192,8 @@ export async function loadDemoData() {
   exp({ daysAgo: 130, concept: 'Mezcla OST milestone 1', contact_id: mezcla.id!, category: 'colaboradores', base: 600, irpf_rate: 15, project_id: pGame })
   exp({ daysAgo: 60, concept: 'Monitores de estudio', category: 'equipo_musical', base: 980, is_asset: true, asset_type: 'equipment', asset_rate: 12 })
   exp({ daysAgo: 35, concept: 'Suscripción DAW (anual)', category: 'suscripciones', base: 199, tax_regime: 'import_reverse', currency: 'USD', exchange_rate: 0.87 })
+  exp({ daysAgo: 95, concept: 'Sintetizador analógico', contact_id: klang.id!, category: 'equipo_musical', base: 1290, is_asset: true, asset_type: 'equipment', asset_rate: 12, tax_regime: 'eu_reverse', meta: { eu_kind: 'goods' }, number: 'KW-55102' })
+  exp({ daysAgo: 70, concept: 'Plugin de reverb (licencia)', contact_id: wellen.id!, category: 'software', base: 149, tax_regime: 'eu_reverse', meta: { eu_kind: 'services' } })
   exp({ daysAgo: 8, concept: 'Mezcla álbum Epic Hybrid Vol. 3 (1/2)', contact_id: mezcla.id!, category: 'colaboradores', base: 900, irpf_rate: 15, project_id: pAlbum, paid: false, due_date: ahead(22) })
   await db.insertMany('expenses', expenses)
   await db.insertMany('movements', movements)
@@ -201,6 +206,13 @@ export async function loadDemoData() {
     return { id: uid(), account_id: account.id, date: e.date, amount: -Math.round(t.total * 100) / 100, concept: `Pago ${e.concept}`, invoice_id: null, expense_id: e.id, doc_amount: t.total, kind: 'payment', transfer_id: null, notes: null }
   })
   if (payMovs.length) await db.insertMany('movements', payMovs)
+
+  /* ── Nóminas (trabajo por cuenta ajena, ficticio) ── */
+  const slip = (daysAgo: number) => {
+    const d = ago(daysAgo)
+    return { id: uid(), employer_id: null, employer_name: 'Logística Norte SL', employer_tax_id: 'B55667788', kind: 'payslip' as const, date: d, period_start: `${d.slice(0, 7)}-01`, period_end: d, gross: 1400, in_kind: 0, exempt: 0, ss_employee: 91, irpf_withheld: 126, irpf_rate: 9, net: 1183, notes: null }
+  }
+  await db.insertMany('payrolls', [slip(160), slip(130), slip(100)])
 
   await db.insertMany('activity', [
     { id: uid(), project_id: pAlbum, item_id: null, entity_type: 'project', entity_id: pAlbum, message: 'Subida la versión 3 de «Rise of the Ninth»' },

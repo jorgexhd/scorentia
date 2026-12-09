@@ -226,8 +226,8 @@ export default function Treasury() {
                       </td>
                       <td className="text-muted">{accName(m.account_id)}</td>
                       <td>
-                        <Badge tone={m.kind === 'payment' ? (m.amount >= 0 ? 'success' : 'neutral') : m.kind === 'transfer' ? 'info' : m.kind === 'tax' ? 'warning' : 'neutral'} dot={false}>
-                          {m.kind === 'payment' ? (m.amount >= 0 ? 'Cobro' : 'Pago') : m.kind === 'transfer' ? 'Transferencia' : m.kind === 'tax' ? 'Impuestos' : 'Manual'}
+                        <Badge tone={m.kind === 'payment' || m.kind === 'payroll' ? (m.amount >= 0 ? 'success' : 'neutral') : m.kind === 'transfer' ? 'info' : m.kind === 'tax' ? 'warning' : 'neutral'} dot={false}>
+                          {m.kind === 'payment' ? (m.amount >= 0 ? 'Cobro' : 'Pago') : m.kind === 'payroll' ? 'Nómina' : m.kind === 'transfer' ? 'Transferencia' : m.kind === 'tax' ? 'Impuestos' : 'Manual'}
                         </Badge>
                       </td>
                       <td className="num font-medium">

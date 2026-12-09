@@ -15,12 +15,18 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 - Facturas, rectificativas, presupuestos y proformas con numeración correlativa, PDF bilingüe (es/en), varias divisas con cambio automático (BCE) y las menciones legales según el cliente (UE con inversión del sujeto pasivo, fuera de la UE no sujeta).
 - Royalties y otros ingresos (liquidaciones de publishers, SGAE, distribuidoras…).
 - Gastos con justificante adjunto, IVA deducible, % de afectación, inversión del sujeto pasivo (compras a la UE y fuera de ella), bienes de inversión con amortización y gastos recurrentes (cuota de autónomos, alquiler, gestoría…).
+- **Operador intracomunitario (ROI)**: las facturas de proveedores de la UE que llegan con IVA 0 % se marcan como *bien* o *servicio*; la app calcula el IVA de la autoliquidación (casillas 10/11 y 28–31 o 36–39 del 303) y las lleva al 349 con su clave (A para bienes, I para servicios). Tu NIF-IVA (ES…) sale en las facturas a clientes de la UE.
 - Tesorería: cuentas, cobros y pagos, transferencias y previsión de liquidez a 6 meses.
 - Contactos con su régimen fiscal automático según el país.
 
 **Impuestos y contabilidad**
 - Modelos **303, 130, 111, 115, 349, 347 y 390** calculados con sus casillas (botón para copiar cada importe), estimación de la **renta**, calendario fiscal y registro de “presentado” que apunta el pago en tesorería.
 - **Reserva para clientes sin retención** (EE. UU. y demás extranjeros): como no te retienen el IRPF, ese impuesto lo adelantas tú en el 130. La app te dice cuánto apartar en cada factura, en el inicio y en Impuestos. El porcentaje (20 % por defecto) se cambia en *Ajustes → Impuestos*.
+- **IVA a compensar entre años**: si el 4T del 303 sale a tu favor, al marcarlo como presentado eliges *compensar* (pasa al 1T del año siguiente) o *devolución*.
+- **Renta con la escala de tu comunidad** (Madrid, Cataluña, Andalucía, Comunidad Valenciana o una escala propia), mínimo personal y por hijos, rendimientos del trabajo (nóminas), plan de pensiones y retenciones ya pagadas.
+- **Previsión**: lo que te queda por pagar este año (130, 303, cuota de autónomos), lo que llevas devengado hoy, cuánto apartar cada mes, la renta prevista del año en curso y la **regularización de la cuota de autónomos** por tramos de rendimientos reales, con la base que te conviene elegir y cuándo puedes cambiarla. Incluye recomendaciones para pagar menos de forma legal.
+- **Nóminas**: si además trabajas por cuenta ajena, registras cada nómina o el certificado de retenciones. Se suma a la renta y, si quieres, apunta el cobro en tesorería.
+- **Asesor IA** (opcional y gratuito, con Gemini): analiza un resumen anónimo de tu situación junto con los titulares del BOE del día y te dice qué te conviene hacer. Ver más abajo.
 - Libros registro de ingresos, gastos y bienes de inversión, libro diario según el PGC, sumas y saldos con mayor por cuenta y pérdidas y ganancias. Todo exportable a CSV (abre bien en Excel en español).
 
 **General**: modo claro, oscuro o automático; búsqueda global con <kbd>⌘K</kbd>; responsive; copias de seguridad en JSON y datos de ejemplo para probar.
@@ -36,7 +42,7 @@ Necesitas dos servicios con plan gratuito: **Supabase** (base de datos, usuarios
 ### 1. Supabase
 
 1. Crea una cuenta en [supabase.com](https://supabase.com) y un proyecto nuevo (región *West EU*, por ejemplo). Guarda la contraseña de la base de datos en un sitio seguro.
-2. Ve a **SQL Editor → New query**, pega el contenido de [`supabase/schema.sql`](supabase/schema.sql) y pulsa **Run**. Crea las tablas, la seguridad por usuario (RLS) y el almacenamiento privado de archivos. Puedes volver a ejecutarlo sin perder datos.
+2. Ve a **SQL Editor → New query**, pega el contenido de [`supabase/schema.sql`](supabase/schema.sql) y pulsa **Run**. Crea las tablas, los permisos, la seguridad por usuario (RLS) y el almacenamiento privado de archivos. Puedes volver a ejecutarlo sin perder datos: **hazlo cada vez que una actualización de la app lo pida** (añade tablas y columnas nuevas).
 3. Ve a **Authentication → Users → Add user → Create new user**, escribe tu email y una contraseña y marca *Auto Confirm User*.
 4. Como la app es solo para ti, desactiva los registros nuevos: **Authentication → Sign In / Providers → Allow new users to sign up** → desactivado.
 5. Copia la URL y la clave pública: **Project Settings → API** → *Project URL* y la clave *anon public*.
@@ -48,6 +54,7 @@ Necesitas dos servicios con plan gratuito: **Supabase** (base de datos, usuarios
 3. En **Environment Variables** añade:
    - `VITE_SUPABASE_URL` → la *Project URL*
    - `VITE_SUPABASE_ANON_KEY` → la clave *anon public*
+   - `GEMINI_API_KEY` → opcional, solo si quieres el asesor IA (ver más abajo)
 4. Pulsa **Deploy**. Tu app quedará en `https://scorentia.vercel.app` (o el nombre libre que te asigne Vercel; puedes cambiarlo en *Settings → Domains*).
 
 Cada vez que se suba un cambio al repositorio, Vercel vuelve a publicar la app solo.
@@ -56,10 +63,36 @@ Cada vez que se suba un cambio al repositorio, Vercel vuelve a publicar la app s
 
 1. Inicia sesión con el usuario que creaste.
 2. *Ajustes → Perfil fiscal*: tu NIF, dirección, IBAN y logo (salen en las facturas).
-3. *Ajustes → Impuestos*: retención del 15 % o del 7 % (si estás en tus primeros años de alta) y el porcentaje de reserva para clientes extranjeros.
+3. *Ajustes → Impuestos*: fecha de alta como autónomo, retención (7 % el año de alta y los dos siguientes, luego 15 %), comunidad autónoma, hijos, si estás en el ROI, tu cuota de autónomos (base, cuota mensual y fin de la tarifa plana) y el porcentaje de reserva para clientes extranjeros. Con esto la previsión y la renta salen ajustadas a tu caso.
 4. *Ajustes → Flujo de trabajo*: ajusta las etapas y los estados de tus plantillas.
 5. *Tesorería*: añade tu cuenta bancaria con el saldo inicial.
 6. ¿Quieres verlo todo con datos antes de empezar? *Ajustes → Datos y cuenta → Cargar datos de ejemplo* (y luego *Borrar todos los datos*).
+
+---
+
+## Asesor IA (opcional, gratis)
+
+La sección *Asesor IA* usa **Gemini** de Google con su capa gratuita. Sin la clave, el resto de la app funciona igual (la *Previsión* ya trae recomendaciones calculadas sin IA).
+
+1. Entra en [Google AI Studio](https://aistudio.google.com/apikey) con tu cuenta de Google y pulsa **Create API key**. No hace falta tarjeta.
+2. En Vercel: **Settings → Environment Variables**, añade `GEMINI_API_KEY` con esa clave y vuelve a publicar (**Deployments → ⋯ → Redeploy**).
+3. Opcional: `GEMINI_MODEL` para fijar un modelo concreto (por ejemplo `gemini-2.5-flash`). Si no lo pones, la app elige sola el modelo *flash* disponible más reciente.
+
+Qué se envía: un **resumen anónimo y agregado** (totales por trimestre y categoría, sin nombres de clientes, NIF, IBAN ni direcciones). Puedes ver exactamente qué se manda en *Asesor IA → Ver los datos que se envían*, también antes de activarlo. Ten en cuenta que en la capa gratuita Google puede usar lo que le envías para mejorar sus productos.
+
+Novedades fiscales: la función del servidor lee el **sumario del BOE** de los últimos días (datos abiertos del BOE), filtra lo que afecta a autónomos, IRPF, IVA, Seguridad Social y propiedad intelectual y se lo pasa a la IA. Si Google lo permite en tu cuenta, además busca en internet y cita las fuentes.
+
+La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisión.
+
+---
+
+## Problemas frecuentes
+
+**«permission denied for table …» al guardar o cargar.** Supabase ya no da permisos automáticos a las tablas nuevas. Vuelve a ejecutar [`supabase/schema.sql`](supabase/schema.sql) completo en *SQL Editor* (no borra nada) y recarga la app.
+
+**«Could not find the … column» o «relation … does not exist».** La base de datos es de una versión anterior. La solución es la misma: vuelve a ejecutar `schema.sql`.
+
+**El asesor dice que falta la clave.** Añade `GEMINI_API_KEY` en Vercel y vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
 
 ---
 
@@ -71,6 +104,7 @@ Cada vez que se suba un cambio al repositorio, Vercel vuelve a publicar la app s
 | Supabase · archivos | 1 GB en total, 50 MB por archivo | Sube las versiones de trabajo en **MP3 (320 kbps)** y guarda los WAV finales y los stems pesados en tu disco o Drive. En *Archivos* ves el espacio usado. |
 | Supabase · inactividad | El proyecto se pausa tras 7 días sin uso | Se reactiva desde el panel de Supabase con un clic (no se pierde nada). Usándola cada semana no ocurre. |
 | Vercel · Hobby | Uso personal sin coste | Sobrado para una persona |
+| Gemini · capa gratuita | Unas pocas consultas por minuto y un tope diario | Más que suficiente para pedir un análisis de vez en cuando |
 
 Si algún día necesitas más espacio para audio, el plan Pro de Supabase cuesta 25 $/mes (100 GB).
 
@@ -90,6 +124,8 @@ npm run dev
 
 Sin variables de entorno, la app arranca en **modo local**: los datos se guardan solo en ese navegador (IndexedDB). Para conectarla a Supabase copia `.env.example` como `.env.local` y rellénalo.
 
+`npm run dev` también sirve las funciones de `api/` (el asesor) en `/api/…`, leyendo `GEMINI_API_KEY` de `.env.local`. En modo local, sin Supabase, el asesor exige sesión; para probarlo en tu ordenador añade `ADVISOR_ALLOW_NO_AUTH=1` a `.env.local` (nunca en Vercel).
+
 ```bash
 npm test
 ```
@@ -102,12 +138,14 @@ npm run build
 
 ```
 src/
-  lib/          lógica: tipos, cálculo fiscal (tax.ts), contabilidad PGC (accounting.ts), proyectos, ventas
+  lib/          lógica: tipos, cálculo fiscal (tax.ts, irpf.ts), cuota de autónomos (reta.ts),
+                previsión y recomendaciones (forecast.ts, advice.ts), contabilidad PGC (accounting.ts), proyectos, ventas
   lib/db/       acceso a datos: Supabase o local (IndexedDB) con la misma interfaz
   hooks/        datos con TanStack Query, tema, sesión, periodo
   components/   UI base, Kanban, archivos y audio, formularios, PDF de facturas, gráficos
   pages/        una página por sección
-supabase/       esquema SQL con seguridad por usuario
+api/            funciones de Vercel (asesor IA: Gemini + BOE)
+supabase/       esquema SQL con permisos y seguridad por usuario
 ```
 
 Tecnologías: React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, Supabase, dnd-kit, Radix UI, React-PDF.

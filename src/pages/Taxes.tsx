@@ -13,6 +13,7 @@ import {
   model303,
   model347,
   model349,
+  KEY349_LABEL,
   model390,
   noWithholdingReserve,
   quarterRange,
@@ -22,6 +23,7 @@ import {
   type Quarter,
 } from '@/lib/tax'
 import type { Filing } from '@/lib/types'
+import { workIncome } from '@/lib/irpf'
 import { AmountInput, Badge, Button, Card, CardHeader, EmptyState, Input, PageHeader, PageSkeleton, Segmented, Select, Stat, Table, Tabs } from '@/components/ui'
 import { Modal, useConfirm } from '@/components/ui/overlay'
 
@@ -107,6 +109,7 @@ export default function Taxes() {
       m347: model347(ctx, year),
       m390: model390(ctx, year),
       renta: annualEstimate(ctx, year),
+      work: workIncome(ctx.payrolls ?? [], year),
       reserve: noWithholdingReserve(ctx, range),
       reserveYear: noWithholdingReserve(ctx, [`${year}-01-01`, `${year}-12-31`]),
     }
@@ -293,7 +296,7 @@ export default function Taxes() {
       {tab === '303' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-5">
-            <Section title="IVA devengado" subtitle={`Modelo 303 · ${period}`} action={<FilingStatus k={fkey('303')} label={`Modelo 303 ${period}`} amount={pay303} />}>
+            <Section title="IVA devengado" subtitle={`Modelo 303 · ${period}`} action={<FilingStatus k={fkey('303')} label={`Modelo 303 ${period}`} amount={q === 4 && m303.resultadoFinal < 0 ? -m303.pendienteCompensar : pay303} />}>
               {[4, 10, 21].map((rate, i) => {
                 const d = m303.devengado.find((x) => x.rate === rate)
                 return (
@@ -339,7 +342,7 @@ export default function Taxes() {
               <Casilla n="71" label={m303.resultadoFinal < 0 ? (q === 4 ? 'Resultado · a devolver o compensar' : 'Resultado · a compensar') : 'Resultado · a ingresar'} value={m303.resultadoFinal} strong />
             </Section>
             <Note>
-              Las compensaciones solo se arrastran dentro del mismo año. Si el 4T sale negativo, puedes pedir la devolución o compensarlo en el 1T del año siguiente (añádelo a mano en la casilla 78).
+              Si un trimestre sale negativo, ese IVA se compensa en los siguientes, también en el año siguiente. Si el 4T sale negativo puedes pedir la devolución: indícalo al marcarlo como presentado y dejará de arrastrarse.
             </Note>
           </div>
         </div>
@@ -426,7 +429,7 @@ export default function Taxes() {
       )}
 
       {tab === '349' && (
-        <Section title="Declaración recapitulativa de operaciones intracomunitarias" subtitle={`Modelo 349 · ${period} · S = servicios prestados, I = servicios adquiridos`} action={m349.length ? <FilingStatus k={fkey('349')} label={`Modelo 349 ${period}`} amount={0} /> : undefined}>
+        <Section title="Declaración recapitulativa de operaciones intracomunitarias" subtitle={`Modelo 349 · ${period} · S = servicios prestados, I = servicios adquiridos, A = bienes adquiridos`} action={m349.length ? <FilingStatus k={fkey('349')} label={`Modelo 349 ${period}`} amount={0} /> : undefined}>
           {m349.length ? (
             <Table>
               <thead>
@@ -447,9 +450,11 @@ export default function Taxes() {
                       {flag(r.contact?.country)} {countryName(r.contact?.country)}
                     </td>
                     <td>
-                      <Badge tone={r.key === 'S' ? 'success' : 'info'} dot={false}>
-                        {r.key}
-                      </Badge>
+                      <span title={KEY349_LABEL[r.key]}>
+                        <Badge tone={r.key === 'S' ? 'success' : 'info'} dot={false}>
+                          {r.key} · {KEY349_LABEL[r.key].toLowerCase()}
+                        </Badge>
+                      </span>
                     </td>
                     <td className="num font-medium">{money(r.base)}</td>
                   </tr>
@@ -457,7 +462,7 @@ export default function Taxes() {
               </tbody>
             </Table>
           ) : (
-            <EmptyState title="Sin operaciones intracomunitarias" description="Si este trimestre no has facturado ni comprado servicios a empresas de la UE, no tienes que presentarlo." />
+            <EmptyState title="Sin operaciones intracomunitarias" description="Si este trimestre no has facturado ni comprado bienes o servicios a empresas de la UE, no tienes que presentarlo." />
           )}
         </Section>
       )}
@@ -545,24 +550,46 @@ export default function Taxes() {
 
       {tab === 'renta' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Section title={`Estimación de la renta ${year}`} subtitle="Rendimientos de actividades económicas · modelo 100">
-            <Casilla label="Ingresos íntegros" value={renta.ingresos} />
-            <Casilla label="Gastos deducibles y amortizaciones" value={renta.gastos} />
-            <Casilla label="Provisión gastos de difícil justificación" value={renta.dificilJustificacion} />
-            <Casilla label="Rendimiento neto" value={renta.rendimiento} strong />
-            <Casilla label="Cuota íntegra estimada" value={renta.cuota} hint={`Escala general aproximada, descontando el mínimo personal (5.550 €) · tipo medio ${num(renta.tipoMedio)} %`} />
-            {renta.dobleImposicion > 0 && <Casilla label="Deducción por doble imposición internacional" value={renta.dobleImposicion} hint="Impuestos retenidos en el extranjero" />}
-            <Casilla label="Retenciones de clientes" value={renta.retenciones} />
-            <Casilla label="Pagos fraccionados (130)" value={renta.pagos} />
-            <Casilla label={renta.resultado >= 0 ? 'Resultado estimado · a pagar' : 'Resultado estimado · a devolver'} value={renta.resultado} strong />
-          </Section>
+          <div className="space-y-5">
+            <Section title={`Estimación de la renta ${year}`} subtitle="Con lo registrado hasta hoy · modelo 100" action={<FilingStatus k={`100-${year}`} label={`Renta ${year}`} amount={Math.max(0, renta.resultado)} />}>
+              <Casilla label="Ingresos de la actividad" value={renta.actividad.ingresos} />
+              <Casilla label="Gastos deducibles y amortizaciones" value={renta.actividad.gastos} />
+              <Casilla label="Provisión gastos de difícil justificación" value={renta.actividad.dificilJustificacion} />
+              <Casilla label="Rendimiento neto de la actividad" value={renta.actividad.rendimiento} strong />
+              {renta.actividad.reduccion > 0 && <Casilla label="Reducción por rentas bajas (art. 32.2)" value={-renta.actividad.reduccion} />}
+              {renta.trabajo.ingresos > 0 && (
+                <>
+                  <Casilla label="Nóminas · ingresos íntegros" value={renta.trabajo.ingresos} />
+                  <Casilla label="Cotizaciones a la Seguridad Social" value={-renta.trabajo.cotizaciones} />
+                  <Casilla label="Otros gastos del trabajo (art. 19.2.f)" value={-renta.trabajo.otrosGastos} />
+                  {renta.trabajo.reduccion > 0 && <Casilla label="Reducción por rendimientos del trabajo" value={-renta.trabajo.reduccion} />}
+                  <Casilla label="Rendimiento neto del trabajo" value={renta.trabajo.neto} strong />
+                </>
+              )}
+              {renta.pension > 0 && <Casilla label="Aportaciones a planes de pensiones" value={-renta.pension} />}
+              <Casilla label="Base liquidable general" value={renta.baseLiquidable} strong />
+              <Casilla label="Cuota estatal" value={renta.cuotaEstatal} hint={`Mínimo personal y familiar: ${money(renta.minimo)}`} />
+              <Casilla label="Cuota autonómica" value={renta.cuotaAutonomica} hint={renta.regionLabel} />
+              {renta.dobleImposicion > 0 && <Casilla label="Deducción por doble imposición internacional" value={-renta.dobleImposicion} hint="Impuestos retenidos en el extranjero" />}
+              <Casilla label="Cuota líquida" value={renta.cuotaLiquida} strong />
+              <Casilla label="Retenciones de clientes" value={-renta.retencionesActividad} />
+              {renta.retencionesTrabajo > 0 && <Casilla label="Retenciones de nóminas" value={-renta.retencionesTrabajo} />}
+              <Casilla label="Pagos fraccionados (130)" value={-renta.pagos130} />
+              <Casilla label={renta.resultado >= 0 ? 'Resultado estimado · a pagar' : 'Resultado estimado · a devolver'} value={renta.resultado} strong />
+            </Section>
+          </div>
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3">
-              <Stat label="Tipo medio estimado" value={`${num(renta.tipoMedio, 1)} %`} />
+              <Stat label="Tipo medio" value={`${num(renta.tipoMedio, 1)} %`} />
+              <Stat label="Tipo marginal" value={`${num(renta.tipoMarginal, 1)} %`} hint="Lo que pagas por cada euro más" />
               <Stat label={renta.resultado >= 0 ? 'A pagar en junio' : 'A devolver'} value={money(Math.abs(renta.resultado))} tone={renta.resultado >= 0 ? 'warning' : 'success'} />
+              <Stat label="Nóminas incluidas" value={String(data.work.rows.length)} hint={data.work.employers ? `${data.work.employers} empresa${data.work.employers === 1 ? '' : 's'}` : 'Sin nóminas este año'} onClick={() => nav('/nominas')} />
             </div>
+            <Note>
+              Esta es la renta si el año terminase hoy. La proyección hasta el 31 de diciembre, con la cuota de autónomos y lo que te queda por pagar, está en <button className="font-medium text-accent hover:underline" onClick={() => nav('/prevision')}>Previsión</button>.
+            </Note>
             <Note tone="warning">
-              Estimación muy orientativa: no incluye otras rentas (trabajo, alquileres, capital), reducciones, mínimos familiares, deducciones autonómicas ni aportaciones a planes de pensiones. Cada comunidad autónoma tiene su propia escala{settings.taxes.region_note ? ` (${settings.taxes.region_note})` : ''}.
+              Orientativo: no incluye rentas del ahorro, alquileres ni deducciones autonómicas. La escala autonómica se elige en Ajustes → Impuestos ({renta.regionLabel}).
             </Note>
           </div>
         </div>
@@ -626,14 +653,14 @@ export default function Taxes() {
         filing={filingFor}
         accounts={accounts.filter((a) => !a.archived)}
         onClose={() => setFilingFor(null)}
-        onSave={async ({ date, amount, accountId }) => {
+        onSave={async ({ date, amount, accountId, refund }) => {
           if (!filingFor) return
           let movement_id: string | null = null
           if (accountId && amount > 0) {
-            const mv = await mm.create({ account_id: accountId, date, amount: -Math.abs(amount), concept: filingFor.label, kind: 'tax', invoice_id: null, expense_id: null, transfer_id: null, doc_amount: null, notes: null })
+            const mv = await mm.create({ account_id: accountId, date, amount: -Math.abs(amount), concept: filingFor.label, kind: 'tax', invoice_id: null, expense_id: null, transfer_id: null, payroll_id: null, doc_amount: null, notes: null })
             movement_id = mv.id
           }
-          const f: Filing = { filed_at: date, amount, movement_id }
+          const f: Filing = { filed_at: date, amount, movement_id, ...(refund ? { refund: true } : {}) }
           await save((s) => ({ filings: { ...s.filings, [filingFor.key]: f } }))
           toast.success(`${filingFor.label} marcado como presentado`)
         }}
@@ -680,9 +707,11 @@ function FilingModal({
   filing: { key: string; label: string; amount: number } | null
   accounts: { id: string; name: string }[]
   onClose: () => void
-  onSave: (v: { date: string; amount: number; accountId: string | null }) => Promise<void>
+  onSave: (v: { date: string; amount: number; accountId: string | null; refund: boolean }) => Promise<void>
 }) {
   const [date, setDate] = useState(todayISO())
+  const [refund, setRefund] = useState(false)
+  const negative303 = !!filing && /^303-\d{4}-4$/.test(filing.key) && filing.amount < 0
   const [amount, setAmount] = useState(0)
   const [accountId, setAccountId] = useState('')
   const [lastKey, setLastKey] = useState<string | null>(null)
@@ -691,6 +720,7 @@ function FilingModal({
     setDate(todayISO())
     setAmount(round2(Math.max(0, filing.amount)))
     setAccountId(accounts[0]?.id ?? '')
+    setRefund(false)
   }
   return (
     <Modal
@@ -718,7 +748,7 @@ function FilingModal({
             variant="primary"
             icon={<CircleDollarSign className="size-4" />}
             onClick={async () => {
-              await onSave({ date, amount, accountId: accountId || null })
+              await onSave({ date, amount, accountId: accountId || null, refund: negative303 && refund })
               onClose()
               setLastKey(null)
             }}
@@ -733,6 +763,19 @@ function FilingModal({
           <Input label="Fecha de presentación" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <AmountInput label="Importe pagado" value={amount} onChange={setAmount} currency="EUR" />
         </div>
+        {negative303 && (
+          <div className="space-y-2">
+            <p className="text-[12px] text-muted">El 4T sale a tu favor: tienes {money(-filing!.amount)} pendientes de compensar. ¿Qué has elegido en el 303?</p>
+            <Segmented
+              value={refund ? 'refund' : 'carry'}
+              onChange={(v) => setRefund(v === 'refund')}
+              options={[
+                { value: 'carry', label: 'Compensar el año siguiente' },
+                { value: 'refund', label: 'Pedir la devolución' },
+              ]}
+            />
+          </div>
+        )}
         {amount > 0 && (
           <Select
             label="Pagado desde"

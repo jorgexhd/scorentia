@@ -45,6 +45,7 @@ export default function Files() {
       return { label: e ? `Gasto · ${e.concept}` : 'Gasto', href: e ? `/gastos?ver=${e.id}` : null }
     }
     if (f.entity_type === 'contact') return { label: 'Contacto', href: `/contactos/${f.entity_id}` }
+    if (f.entity_type === 'payroll') return { label: 'Nómina', href: `/nominas?ver=${f.entity_id}` }
     return { label: 'Ajustes', href: '/ajustes' }
   }
 

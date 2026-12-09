@@ -2,6 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import {
   BookOpen,
+  BriefcaseBusiness,
+  Sparkles,
+  TrendingUp,
   Calendar,
   ChevronDown,
   Contact,
@@ -55,7 +58,10 @@ const NAV: { group: string; items: { to: string; label: string; icon: ReactNode;
   {
     group: 'Fiscalidad',
     items: [
+      { to: '/prevision', label: 'Previsión', icon: <TrendingUp /> },
       { to: '/impuestos', label: 'Impuestos', icon: <Landmark /> },
+      { to: '/nominas', label: 'Nóminas', icon: <BriefcaseBusiness /> },
+      { to: '/asesor', label: 'Asesor IA', icon: <Sparkles /> },
       { to: '/contabilidad', label: 'Contabilidad', icon: <Scale /> },
     ],
   },
