@@ -15,9 +15,10 @@ import { cn, fmtDate, todayISO } from '@/lib/format'
 import { REGION_OPTIONS, reducedRetentionUntil } from '@/lib/irpf'
 import { applyHome, homePcts } from '@/lib/home'
 import { formatCode } from '@/lib/sales'
+import { MIGRATION_TABLE_LABEL, parseMigration, planMigration, runMigration, type MigrationPlan, type MigrationProgress, type ParsedMigration } from '@/lib/migration'
 import { ALL_TABLES, type Category, type RegionId, type SettingsData, type TableName } from '@/lib/types'
-import { Button, Card, CardHeader, Checkbox, Input, Select, Textarea } from '@/components/ui'
-import { useConfirm } from '@/components/ui/overlay'
+import { Button, Card, CardHeader, Checkbox, Input, Progress, Select, Textarea } from '@/components/ui'
+import { Modal, useConfirm } from '@/components/ui/overlay'
 import { WorkflowEditor } from '@/components/projects/WorkflowEditor'
 
 type Section = 'perfil' | 'facturacion' | 'flujo' | 'categorias' | 'impuestos' | 'apariencia' | 'datos'
@@ -592,6 +593,132 @@ function AppearanceSection() {
 
 /* ───────────── Datos ───────────── */
 
+function MigrationImport() {
+  const qc = useQueryClient()
+  const { settings } = useSettings()
+  const ref = useRef<HTMLInputElement>(null)
+  const [loaded, setLoaded] = useState<{ parsed: ParsedMigration; plan: MigrationPlan; name: string } | null>(null)
+  const [reading, setReading] = useState(false)
+  const [progress, setProgress] = useState<MigrationProgress | null>(null)
+
+  async function pick(file: File) {
+    setReading(true)
+    try {
+      const parsed = parseMigration(new Uint8Array(await file.arrayBuffer()), file.name)
+      const plan = await planMigration(parsed, settings)
+      setLoaded({ parsed, plan, name: file.name })
+    } catch (e) {
+      toast.error('No se ha podido leer el paquete', { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setReading(false)
+      if (ref.current) ref.current.value = ''
+    }
+  }
+
+  async function go() {
+    if (!loaded) return
+    setProgress({ step: 'Empezando', done: 0, total: 1 })
+    try {
+      const r = await runMigration(loaded.parsed, setProgress)
+      const n = Object.values(r.inserted).reduce((a, b) => a + (b ?? 0), 0)
+      toast.success('Datos importados', {
+        description: `${n} registro${n === 1 ? '' : 's'} y ${r.files} archivo${r.files === 1 ? '' : 's'}.${r.failedFiles.length ? ` No se han podido subir: ${r.failedFiles.slice(0, 3).join(', ')}${r.failedFiles.length > 3 ? '…' : ''}` : ''}`,
+        duration: 10000,
+      })
+      setLoaded(null)
+    } catch (e) {
+      console.error(e)
+      toast.error('La importación se ha detenido', { description: `${e instanceof Error ? e.message : String(e)}. Puedes volver a importar el mismo paquete: lo ya importado se salta.` })
+    } finally {
+      setProgress(null)
+      await qc.invalidateQueries()
+    }
+  }
+
+  const plan = loaded?.plan
+  const nothing = plan && plan.tables.every((t) => t.fresh === 0) && plan.files.fresh === 0 && plan.settings.length === 0
+  return (
+    <Section title="Importar datos de otro programa" subtitle="Paquete .zip preparado con tu contabilidad anterior (Holded, gestoría…) y sus PDF. Se añade a lo que ya tienes; si lo importas dos veces, no se duplica nada.">
+      <input ref={ref} type="file" accept=".zip,application/zip,.json,application/json" className="hidden" onChange={(e) => e.target.files?.[0] && pick(e.target.files[0])} />
+      <Button icon={<Upload className="size-4" />} onClick={() => ref.current?.click()} loading={reading}>
+        Importar paquete
+      </Button>
+      <Modal
+        open={!!loaded}
+        onOpenChange={(o) => !o && !progress && setLoaded(null)}
+        title={loaded?.parsed.pkg.title ?? 'Importar paquete'}
+        description={loaded?.name}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setLoaded(null)} disabled={!!progress}>
+              Cancelar
+            </Button>
+            <Button variant="primary" onClick={go} loading={!!progress} disabled={!!nothing}>
+              {nothing ? 'Ya está importado' : 'Importar'}
+            </Button>
+          </>
+        }
+      >
+        {plan && (
+          <div className="space-y-4 text-[13px]">
+            {!!loaded?.parsed.pkg.summary?.length && (
+              <ul className="list-disc space-y-1 pl-5 text-muted">
+                {loaded.parsed.pkg.summary.map((l, i) => (
+                  <li key={i}>{l}</li>
+                ))}
+              </ul>
+            )}
+            <table className="w-full">
+              <tbody>
+                {plan.tables.map((t) => (
+                  <tr key={t.table} className="border-b border-border-soft last:border-0">
+                    <td className="py-1.5">{MIGRATION_TABLE_LABEL[t.table]}</td>
+                    <td className="py-1.5 text-right tabular">
+                      <strong>{t.fresh}</strong> nuevos
+                      {t.fresh < t.total && <span className="text-faint"> · {t.total - t.fresh} ya estaban</span>}
+                    </td>
+                  </tr>
+                ))}
+                {plan.files.total > 0 && (
+                  <tr>
+                    <td className="py-1.5">Archivos PDF</td>
+                    <td className="py-1.5 text-right tabular">
+                      <strong>{plan.files.fresh}</strong> nuevos
+                      {plan.files.total - plan.files.fresh - plan.files.missing > 0 && <span className="text-faint"> · {plan.files.total - plan.files.fresh - plan.files.missing} ya estaban</span>}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            {plan.settings.length > 0 && (
+              <div>
+                <div className="mb-1 text-[12px] font-medium text-muted">Ajustes que se actualizan</div>
+                <ul className="list-disc space-y-0.5 pl-5 text-[12px] text-faint">
+                  {plan.settings.map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {progress && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[12px] text-muted">
+                  <span>{progress.step}…</span>
+                  <span className="tabular">
+                    {progress.done}/{progress.total}
+                  </span>
+                </div>
+                <Progress value={progress.total ? progress.done / progress.total : 0} />
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+    </Section>
+  )
+}
+
 function DataSection() {
   const { mode, email, signOut } = useAuth()
   const qc = useQueryClient()
@@ -707,6 +834,8 @@ function DataSection() {
           </Button>
         </div>
       </Section>
+
+      <MigrationImport />
 
       <Section title="Datos de ejemplo" subtitle="Clientes, proyectos con cues, facturas a EE. UU., UE y España, royalties y gastos ficticios para probar la app.">
         <Button onClick={loadDemo} loading={busy === 'demo'}>
