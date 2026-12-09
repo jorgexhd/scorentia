@@ -13,6 +13,7 @@ import { COUNTRY_OPTIONS } from '@/lib/countries'
 import { DEFAULT_SETTINGS, defaultWorkflowSeed } from '@/lib/defaults'
 import { cn, fmtDate, todayISO } from '@/lib/format'
 import { REGION_OPTIONS, reducedRetentionUntil } from '@/lib/irpf'
+import { applyHome, homePcts } from '@/lib/home'
 import { formatCode } from '@/lib/sales'
 import { ALL_TABLES, type Category, type RegionId, type SettingsData, type TableName } from '@/lib/types'
 import { Button, Card, CardHeader, Checkbox, Input, Select, Textarea } from '@/components/ui'
@@ -288,7 +289,8 @@ function CategoriesSection() {
   const inc = useDraft('income_categories')
   const exp = useDraft('expense_categories')
   const types = useDraft('project_types')
-  const dirty = inc.dirty || exp.dirty || types.dirty
+  const accounts = useDraft('accounts')
+  const dirty = inc.dirty || exp.dirty || types.dirty || accounts.dirty
   const [saving, setSaving] = useState(false)
   const { save } = useSettings()
   return (
@@ -304,12 +306,20 @@ function CategoriesSection() {
       <Section title="Tipos de proyecto" subtitle="Para filtrar y clasificar tus proyectos">
         <Input value={types.draft.join(', ')} onChange={(e) => types.setDraft(e.target.value.split(',').map((t) => t.trim()).filter(Boolean))} hint="Separados por comas" />
       </Section>
+      <Section title="Cuentas internas" subtitle="Dónde cobras y pagas (banco, PayPal, Wise…). Solo para ti: no salen en las facturas">
+        <Input
+          aria-label="Cuentas internas"
+          value={accounts.draft.join(', ')}
+          onChange={(e) => accounts.setDraft(e.target.value.split(',').map((t) => t.trim()).filter(Boolean))}
+          hint="Separadas por comas. Aparecen como desplegable en cada ingreso y gasto"
+        />
+      </Section>
       <SaveBar
         dirty={dirty}
         saving={saving}
         onSave={async () => {
           setSaving(true)
-          await save({ income_categories: inc.draft, expense_categories: exp.draft, project_types: types.draft })
+          await save({ income_categories: inc.draft, expense_categories: exp.draft, project_types: types.draft, accounts: accounts.draft })
           setSaving(false)
           toast.success('Cambios guardados')
         }}
@@ -317,6 +327,7 @@ function CategoriesSection() {
           inc.setDraft(inc.settings.income_categories)
           exp.setDraft(exp.settings.expense_categories)
           types.setDraft(types.settings.project_types)
+          accounts.setDraft(accounts.settings.accounts)
         }}
       />
     </>
@@ -326,21 +337,42 @@ function CategoriesSection() {
 /* ───────────── Impuestos ───────────── */
 
 function TaxesSection() {
-  const { draft: t, setDraft, dirty, commit, saving, settings, save } = useDraft('taxes')
+  const { draft: t, setDraft, dirty, saving, settings, save } = useDraft('taxes')
+  const today = todayISO()
   const reta = useDraft('reta')
+  const home = useDraft('home')
+  const qc = useQueryClient()
+  const { rows: expenses } = useRows('expenses')
   const set = (patch: Partial<SettingsData['taxes']>) => setDraft({ ...t, ...patch })
+  const periods = home.draft.periods
+  const setPeriod = (i: number, patch: Partial<SettingsData['home']['periods'][number]>) => home.setDraft({ periods: periods.map((p, j) => (j === i ? { ...p, ...patch } : p)) })
+  const startYear = t.activity_start ? Number(t.activity_start.slice(0, 4)) : Number(today.slice(0, 4))
+  const reductionYears = Array.from({ length: Math.max(1, Number(today.slice(0, 4)) - startYear + 2) }, (_, i) => startYear + i).slice(0, 6)
   const setReta = (patch: Partial<SettingsData['reta']>) => reta.setDraft({ ...reta.draft, ...patch })
   const until = reducedRetentionUntil(t.activity_start)
-  const today = todayISO()
   const scaleRows = t.region_scale?.length ? t.region_scale : ([[12450, 9.5], [20200, 12], [35200, 15], [60000, 18.5], [null, 22.5]] as [number | null, number][])
   const setRow = (i: number, v: [number | null, number]) => set({ region_scale: scaleRows.map((r, j) => (j === i ? v : r)) })
-  const anyDirty = dirty || reta.dirty
+  const anyDirty = dirty || reta.dirty || home.dirty
   const saveAll = async () => {
-    if (dirty && reta.dirty) {
-      await save({ taxes: t, reta: reta.draft })
-      toast.success('Cambios guardados')
-    } else if (dirty) await commit()
-    else await reta.commit()
+    const patch: Partial<SettingsData> = {}
+    if (dirty) patch.taxes = t
+    if (reta.dirty) patch.reta = reta.draft
+    if (home.dirty) patch.home = home.draft
+    await save(patch)
+    // Recalcula los gastos de la vivienda con el nuevo reparto
+    if (home.dirty) {
+      let n = 0
+      for (const e of expenses) {
+        if (!e.meta?.home) continue
+        const next = applyHome({ home: home.draft }, e)
+        if (next.deductible_pct !== e.deductible_pct || next.meta?.vat_pct !== e.meta?.vat_pct) {
+          await db.update('expenses', e.id, { deductible_pct: next.deductible_pct, meta: next.meta })
+          n++
+        }
+      }
+      if (n) await qc.invalidateQueries({ queryKey: ['expenses'] })
+      toast.success('Cambios guardados', { description: n ? `Recalculados ${n} gastos de la vivienda` : undefined })
+    } else toast.success('Cambios guardados')
   }
   return (
     <>
@@ -415,6 +447,37 @@ function TaxesSection() {
         </div>
       </Section>
 
+      <Section title="Vivienda afecta a la actividad" subtitle="Si trabajas en casa: m² de tu espacio de trabajo respecto al total, por periodos">
+        <div className="space-y-2">
+          {periods.map((p, i) => {
+            const pc = homePcts({ home: { periods: [p] } }, p.from || today, 'supplies')
+            return (
+              <div key={i} className="flex flex-wrap items-end gap-2">
+                <div className="w-40">
+                  <Input label={i === 0 ? 'Desde' : undefined} aria-label="Desde" type="date" value={p.from} onChange={(e) => setPeriod(i, { from: e.target.value })} />
+                </div>
+                <div className="w-28">
+                  <Input label={i === 0 ? 'm² de trabajo' : undefined} aria-label="m² de trabajo" type="number" min={0} step={0.5} value={p.work_m2} onChange={(e) => setPeriod(i, { work_m2: Number(e.target.value) || 0 })} />
+                </div>
+                <div className="w-28">
+                  <Input label={i === 0 ? 'm² totales' : undefined} aria-label="m² totales" type="number" min={1} step={0.5} value={p.total_m2} onChange={(e) => setPeriod(i, { total_m2: Number(e.target.value) || 0 })} />
+                </div>
+                <span className="pb-2 text-[12px] text-muted">{pc ? `Suministros: ${pc.irpf} % IRPF · ${pc.vat} % IVA · alquiler/IBI: ${pc.vat} %` : ''}</span>
+                <Button size="sm" variant="ghost" aria-label="Quitar periodo" onClick={() => home.setDraft({ periods: periods.filter((_, j) => j !== i) })}>
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            )
+          })}
+          <Button size="sm" variant="ghost" onClick={() => home.setDraft({ periods: [...periods, { from: today, work_m2: periods.at(-1)?.work_m2 ?? 10, total_m2: periods.at(-1)?.total_m2 ?? 90 }] })}>
+            <Plus className="size-4" /> Añadir periodo
+          </Button>
+        </div>
+        <p className="mt-3 text-[12px] leading-relaxed text-faint">
+          IRPF: los suministros (luz, agua, gas, internet, teléfono) se deducen al 30 % de esa proporción y el alquiler, IBI o comunidad a la proporción completa (art. 30.2.5.ª LIRPF). IVA: se deduce la proporción del espacio afecto (STS 15-7-2025); guarda planos o fotos que lo justifiquen. En cada gasto marca «Gasto de la vivienda» y el % se calcula solo; si cambias estos datos, se recalculan.
+        </p>
+      </Section>
+
       <Section title="Cuota de autónomos" subtitle="Para calcular tu tramo, la regularización y la cuota recomendada (en Previsión)">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Input label="Cuota mensual que pagas (€)" type="number" min={0} step={0.01} value={reta.draft.monthly_quota ?? ''} onChange={(e) => setReta({ monthly_quota: e.target.value ? Number(e.target.value) : null })} />
@@ -465,6 +528,20 @@ function TaxesSection() {
             </div>
           )}
           <Checkbox checked={t.art110_deduction} onChange={(v) => set({ art110_deduction: v })} label="Deducción del art. 110.3.c) en el 130" hint="Hasta 100 € por trimestre si tu rendimiento neto del año anterior no superó 12.000 €" />
+          <div>
+            <div className="text-[13px] font-medium">Reducción del 20 % por inicio de actividad (renta)</div>
+            <p className="mb-2 text-[12px] text-faint">Se aplica el primer año con rendimiento positivo y el siguiente (art. 32.3 LIRPF). Marca los años en los que te corresponde.</p>
+            <div className="flex flex-wrap gap-4">
+              {reductionYears.map((y) => (
+                <Checkbox
+                  key={y}
+                  checked={(t.start_reduction_years ?? []).includes(y)}
+                  onChange={(v) => set({ start_reduction_years: v ? [...(t.start_reduction_years ?? []), y].sort() : (t.start_reduction_years ?? []).filter((x) => x !== y) })}
+                  label={String(y)}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </Section>
       <SaveBar
@@ -474,6 +551,7 @@ function TaxesSection() {
         onReset={() => {
           setDraft(settings.taxes)
           reta.setDraft(settings.reta)
+          home.setDraft(settings.home)
         }}
       />
     </>

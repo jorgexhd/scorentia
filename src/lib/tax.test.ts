@@ -20,6 +20,7 @@ import { TABLE_COLUMNS, type Contact, type Expense, type Payroll, type SalesDoc 
 import { reducedRetentionUntil, rentaCalc, workIncome, workReduction } from './irpf'
 import { retaAnalysis } from './reta'
 import { forecastYear } from './forecast'
+import { homePcts } from './home'
 
 const contact = (id: string, country: string, extra: Partial<Contact> = {}): Contact =>
   ({ id, name: id, country, is_company: true, tax_regime: 'auto', kind: 'client', currency: 'EUR', language: 'es', tags: [], active: true, ...extra }) as Contact
@@ -302,3 +303,63 @@ describe('previsión', () => {
     expect(f.payments.some((p) => p.key === 'renta-2026')).toBe(true)
   })
 })
+
+describe('vivienda afecta, reducción por inicio y aplazamientos', () => {
+  const home = { periods: [{ from: '2026-08-01', work_m2: 25, total_m2: 140 }, { from: '2024-02-01', work_m2: 6, total_m2: 140 }] }
+
+  it('suministros: 30 % de la proporción en IRPF y la proporción en IVA', () => {
+    expect(homePcts({ home }, '2025-05-01', 'supplies')).toEqual({ irpf: 1.29, vat: 4.29 })
+    expect(homePcts({ home }, '2026-09-01', 'supplies')).toEqual({ irpf: 5.36, vat: 17.86 })
+    expect(homePcts({ home }, '2026-09-01', 'property')).toEqual({ irpf: 17.86, vat: 17.86 })
+    expect(homePcts({ home }, '2024-01-10', 'supplies')).toEqual({ irpf: 1.29, vat: 4.29 })
+    expect(homePcts({ home: { periods: [] } }, '2025-01-01', 'supplies')).toBeNull()
+  })
+
+  it('el IVA de la vivienda se deduce con su propio %', () => {
+    const t = expenseTotals(exp({ base: 100, deductible_pct: 1.29, meta: { home: 'supplies', vat_pct: 4.29 } }))
+    expect(t.deductibleVat).toBe(0.9)
+    expect(t.irpfExpenseEur).toBe(1.29)
+    const m = model303({ ...ctxBase(), expenses: [exp({ base: 100, deductible_pct: 1.29, meta: { vat_pct: 4.29 } })] }, 2026, 1)
+    expect(m.interiorCorriente).toEqual({ base: 4.29, vat: 0.9 })
+  })
+
+  it('reducción del 20 % por inicio y mínimo autonómico valenciano', () => {
+    const work = { ...workIncome([], 2026), ingresos: 6400, cotizaciones: 100, otrosGastos: 2000, rendimientoNeto: 4300, retenciones: 130 }
+    const r = rentaCalc({
+      activity: { ingresos: 30000, gastos: 3000, dificilJustificacion: 1350, retenciones: 0, extranjeras: 0 },
+      work,
+      pagos130: 0,
+      pension: 0,
+      taxes: { ...DEFAULT_SETTINGS.taxes, region: 'valencia' },
+      startReduction: true,
+    })
+    expect(r.actividad.reduccionInicio).toBe(5130)
+    expect(r.baseLiquidable).toBe(24820)
+    expect(r.minimoAutonomico).toBe(6105)
+    expect(r.cuotaEstatal).toBe(2278.5)
+    expect(r.cuotaAutonomica).toBe(2153.55)
+  })
+
+  it('el 130 encadena lo ya presentado (casilla 05) y la renta usa los pagos reales', () => {
+    const ctx: FinanceCtx = {
+      ...ctxBase(),
+      settings: { ...DEFAULT_SETTINGS, filings: { '130-2026-1': { filed_at: '2026-04-20', amount: 1234.56, movement_id: null } } },
+      docs: [doc({ issue_date: '2026-02-10', tax_regime: 'export', lines: [line(10000, 0, 0)] }), doc({ issue_date: '2026-05-10', tax_regime: 'export', lines: [line(5000, 0, 0)] })],
+    }
+    expect(model130(ctx, 2026, 2).anteriores).toBe(1234.56)
+  })
+
+  it('los plazos de aplazamiento pendientes cuentan en la previsión', () => {
+    const ctx: FinanceCtx = {
+      ...ctxBase(),
+      settings: { ...DEFAULT_SETTINGS, debts: [{ id: 'a', concept: 'Fraccionamiento 130', date: '2027-01-20', amount: 540.47, paid: false }, { id: 'b', concept: 'Pagado', date: '2026-11-20', amount: 536.91, paid: true }] },
+    }
+    const f = forecastYear(ctx, 2026, '2026-12-09')
+    expect(f.payments.filter((p) => p.key.startsWith('debt-')).map((p) => p.key)).toEqual(['debt-a'])
+    expect(f.pendingTotal).toBeGreaterThanOrEqual(540.47)
+  })
+})
+
+function ctxBase(): FinanceCtx {
+  return { contacts: [], settings: DEFAULT_SETTINGS, movements: [], docs: [], expenses: [] }
+}

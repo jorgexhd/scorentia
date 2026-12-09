@@ -8,9 +8,10 @@ import { countryZone, CURRENCIES } from '@/lib/countries'
 import { uid } from '@/lib/db'
 import { fmtDate, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
-import { EXPENSE_PAY_STATE, EXPENSE_REGIME } from '@/lib/labels'
+import { accountOptions, EXPENSE_PAY_STATE, EXPENSE_REGIME } from '@/lib/labels'
 import { advance, FREQ_LABEL, generateRecurring } from '@/lib/recurring'
 import { ASSET_TYPES, expensePayState, expenseTotals } from '@/lib/tax'
+import { applyHome, HOME_KIND_LABEL, homePcts, type HomeKind } from '@/lib/home'
 import type { AssetType, Expense, ExpenseRegime, FileRow, Recurrence } from '@/lib/types'
 import { AmountInput, Badge, Button, Checkbox, Input, Segmented, Select, Switch, Textarea } from '../ui'
 import { Drawer, useConfirm } from '../ui/overlay'
@@ -85,7 +86,20 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
   const t = useMemo(() => (e ? expenseTotals(e) : null), [e])
   if (!e || !t) return <Drawer open={false} onOpenChange={() => {}} title="">{null}</Drawer>
 
-  const set = (patch: Partial<Expense>) => setE((x) => (x ? { ...x, ...patch } : x))
+  const set = (patch: Partial<Expense>) => setE((x) => (x ? (x.meta?.home && 'date' in patch ? applyHome(settings, { ...x, ...patch }) : { ...x, ...patch }) : x))
+  const setMeta = (patch: Partial<NonNullable<Expense['meta']>>) => set({ meta: { ...(e.meta ?? {}), ...patch } })
+  const homeKind = e.meta?.home ?? ''
+  const homeP = homeKind ? homePcts(settings, e.date, homeKind) : null
+  function setHome(kind: HomeKind | '') {
+    const meta = { ...(e!.meta ?? {}) }
+    if (!kind) {
+      delete meta.home
+      delete meta.vat_pct
+      return setE((x) => (x ? { ...x, meta, deductible_pct: 100 } : x))
+    }
+    meta.home = kind
+    setE((x) => (x ? applyHome(settings, { ...x, meta }) : x))
+  }
   const own = files.filter((f) => f.entity_type === 'expense' && f.entity_id === e.id)
   const pay = expensePayState(e, movements, todayISO())
   const isTemplate = !!e.recurrence
@@ -168,6 +182,13 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
           <Select label="Categoría" value={e.category} onChange={(ev) => set({ category: ev.target.value, irpf_rate: ev.target.value === 'alquiler' ? 19 : e.irpf_rate })} options={settings.expense_categories.map((c) => ({ value: c.id, label: c.name }))} />
           <Input label={isTemplate ? 'Primera fecha' : 'Fecha de factura'} type="date" value={e.date} onChange={(ev) => set({ date: ev.target.value, recurrence: e.recurrence ? { ...e.recurrence, next: ev.target.value } : null })} />
           <Input label="Nº de factura del proveedor" value={e.number ?? ''} onChange={(ev) => set({ number: ev.target.value || null })} className="mono" />
+          <Select
+            label="Pagado desde"
+            value={e.meta?.account ?? ''}
+            onChange={(ev) => setMeta({ account: ev.target.value || undefined })}
+            options={[{ value: '', label: 'Sin indicar' }, ...accountOptions(settings.accounts, e.meta?.account)]}
+            hint="Solo para ti, no sale en ningún documento"
+          />
         </div>
 
         <div className="rounded-card border border-border-soft p-4 space-y-4">
@@ -216,9 +237,47 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
             </div>
           )}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Input label="Afectación a la actividad (%)" type="number" min={0} max={100} value={e.deductible_pct} onChange={(ev) => set({ deductible_pct: Number(ev.target.value) })} hint="p. ej. 30 % para suministros del hogar" />
+            <Input
+              label={homeKind ? 'Deducible en IRPF (%)' : 'Afectación a la actividad (%)'}
+              type="number"
+              min={0}
+              max={100}
+              step="0.01"
+              value={e.deductible_pct}
+              onChange={(ev) => setE((x) => (x ? { ...x, deductible_pct: Number(ev.target.value) } : x))}
+              hint={homeKind ? (homeP ? 'Calculado con los m² de Ajustes' : 'Indica los m² en Ajustes → Impuestos') : 'Parte del gasto que es de la actividad'}
+            />
             <Select label="Moneda" value={e.currency} onChange={(ev) => set({ currency: ev.target.value, exchange_rate: 1 })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
             {e.currency !== 'EUR' ? <Input label={`1 ${e.currency} = … EUR`} type="number" step="0.0001" value={e.exchange_rate} onChange={(ev) => set({ exchange_rate: Number(ev.target.value) || 1 })} /> : <div />}
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Select
+              label="Gasto de la vivienda"
+              value={homeKind}
+              onChange={(ev) => setHome(ev.target.value as HomeKind | '')}
+              options={[{ value: '', label: 'No' }, ...(Object.keys(HOME_KIND_LABEL) as HomeKind[]).map((k) => ({ value: k, label: HOME_KIND_LABEL[k] }))]}
+              wrapClass="md:col-span-2"
+              hint={
+                homeKind === 'supplies'
+                  ? 'IRPF: 30 % de la parte de la casa en la que trabajas. IVA: la parte de la casa en la que trabajas.'
+                  : homeKind === 'property'
+                    ? 'IRPF e IVA: la parte de la casa en la que trabajas.'
+                    : 'Para suministros o gastos de la casa en la que trabajas'
+              }
+            />
+            {homeKind ? (
+              <Input
+                label="IVA deducible (%)"
+                type="number"
+                min={0}
+                max={100}
+                step="0.01"
+                value={e.meta?.vat_pct ?? e.deductible_pct}
+                onChange={(ev) => setE((x) => (x ? { ...x, meta: { ...(x.meta ?? {}), vat_pct: Number(ev.target.value) } } : x))}
+              />
+            ) : (
+              <div />
+            )}
           </div>
           <Checkbox checked={e.vat_deductible} onChange={(v) => set({ vat_deductible: v })} label="IVA deducible" hint="Desmárcalo si el IVA no es deducible (se suma al gasto en el IRPF)" />
           <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-md bg-raised/60 p-3 text-[13px] md:grid-cols-4">

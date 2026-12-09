@@ -68,7 +68,15 @@ export interface SettingsData {
     region_scale: [number | null, number][]
     descendants: number
     descendants_under3: number
+    /** Años con la reducción del 20 % por inicio de actividad (art. 32.3 LIRPF): el primero con rendimiento positivo y el siguiente. */
+    start_reduction_years: number[]
   }
+  /** Vivienda afecta parcialmente a la actividad (m² del espacio de trabajo por periodos). */
+  home: { periods: HomePeriod[] }
+  /** Aplazamientos y fraccionamientos con Hacienda pendientes de pago. */
+  debts: TaxDebt[]
+  /** Cuentas internas de cobro y pago (banco, PayPal…). Solo para ti: no salen en las facturas. */
+  accounts: string[]
   /** Cotización al RETA (autónomos). */
   reta: {
     /** Base de cotización elegida (€/mes). Si es null se deduce de la cuota. */
@@ -101,10 +109,27 @@ export interface SettingsData {
   onboarded: boolean
 }
 
+export interface HomePeriod {
+  /** Desde esta fecha (incluida) rige este reparto. */
+  from: ISODate
+  work_m2: number
+  total_m2: number
+}
+
+export interface TaxDebt {
+  id: string
+  concept: string
+  date: ISODate
+  amount: number
+  paid: boolean
+}
+
 export interface Filing {
   filed_at: string
   amount: number
   movement_id: string | null
+  /** Observaciones: «aplazado», «fraccionado en 12 plazos»… */
+  note?: string
   /** 303 del 4T con resultado negativo: true = se pidió devolución (no se arrastra al año siguiente). */
   refund?: boolean
 }
@@ -255,6 +280,8 @@ export interface DocMeta {
   commission?: number
   payment_method?: string
   right_type?: string
+  /** Cuenta interna donde se cobró (no sale en la factura). */
+  account?: string
 }
 
 export interface SalesDoc extends BaseRow {
@@ -296,6 +323,12 @@ export interface Recurrence {
 export interface ExpenseMeta {
   /** Compra intracomunitaria: bienes (349 clave A) o servicios (349 clave I). */
   eu_kind?: 'goods' | 'services'
+  /** Gasto de la vivienda afecta: suministros (30 % × proporción en IRPF) o titularidad/alquiler (proporción). */
+  home?: 'supplies' | 'property'
+  /** % de IVA deducible si difiere de la afectación en IRPF (p. ej. suministros de la vivienda). */
+  vat_pct?: number
+  /** Cuenta interna con la que se pagó. */
+  account?: string
 }
 
 export interface Expense extends BaseRow {

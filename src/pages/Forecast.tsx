@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertCircle, CheckCircle2, Info, Lightbulb } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, Info, Lightbulb, Plus, Trash2 } from 'lucide-react'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { buildAdvice, type Advice } from '@/lib/advice'
 import { forecastYear, type PaymentStatus } from '@/lib/forecast'
 import { cn, fmtDate, money, num, todayISO } from '@/lib/format'
 import { nextBaseChangeDate } from '@/lib/reta'
-import type { SettingsData } from '@/lib/types'
-import { AmountInput, Badge, Button, Card, CardHeader, PageHeader, PageSkeleton, Segmented, Select, Stat, Table, type Tone } from '@/components/ui'
+import { uid } from '@/lib/db'
+import type { SettingsData, TaxDebt } from '@/lib/types'
+import { AmountInput, Badge, Button, Card, CardHeader, Input, PageHeader, PageSkeleton, Segmented, Select, Stat, Table, type Tone } from '@/components/ui'
 
 const STATUS: Record<PaymentStatus, { label: string; tone: Tone }> = {
   filed: { label: 'Presentado', tone: 'success' },
@@ -109,7 +110,7 @@ export default function Forecast() {
                       <div className="text-[12px] text-faint">{p.detail}</div>
                     </td>
                     <td>
-                      <Badge tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Badge>
+                      <Badge tone={STATUS[p.status].tone}>{p.models.includes('Aplazamiento') && p.status === 'due' ? 'Por pagar' : STATUS[p.status].label}</Badge>
                     </td>
                     <td className={cn('num font-medium', p.amount < 0 && 'text-success')}>{p.amount < 0 ? `−${money(-p.amount)}` : money(p.amount)}</td>
                   </tr>
@@ -170,6 +171,7 @@ export default function Forecast() {
             <div className="grid grid-cols-1 gap-x-8 px-4 pb-4 md:grid-cols-2">
               <div>
                 <Line label="Rendimiento de la actividad" value={r.actividad.rendimiento} />
+                {r.actividad.reduccionInicio > 0 && <Line label="Reducción por inicio de actividad" value={-r.actividad.reduccionInicio} />}
                 {r.actividad.reduccion > 0 && <Line label="Reducción por rentas bajas" value={-r.actividad.reduccion} />}
                 {r.trabajo.ingresos > 0 && <Line label="Rendimiento neto del trabajo (nóminas)" value={r.trabajo.neto} />}
                 {r.pension > 0 && <Line label="Plan de pensiones" value={-r.pension} />}
@@ -215,6 +217,8 @@ export default function Forecast() {
               </p>
             </div>
           </Card>
+
+          <DebtsCard settings={settings} save={save} today={today} />
 
           <Card>
             <CardHeader title="Cuota de autónomos" subtitle={reta.tableNote} action={<Button size="sm" variant="ghost" onClick={() => nav('/ajustes?s=impuestos')}>Ajustes</Button>} />
@@ -319,6 +323,72 @@ export default function Forecast() {
         </p>
       </div>
     </div>
+  )
+}
+
+function DebtsCard({ settings, save, today }: { settings: SettingsData; save: (p: Partial<SettingsData>) => Promise<unknown>; today: string }) {
+  const debts = [...(settings.debts ?? [])].sort((a, b) => a.date.localeCompare(b.date))
+  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState<TaxDebt>({ id: '', concept: '', date: today, amount: 0, paid: false })
+  const pending = debts.filter((d) => !d.paid)
+  const total = pending.reduce((s, d) => s + (Number(d.amount) || 0), 0)
+  const write = (list: TaxDebt[]) => save({ debts: list }).catch(() => {})
+  const update = (id: string, p: Partial<TaxDebt>) => write(debts.map((d) => (d.id === id ? { ...d, ...p } : d)))
+  function add() {
+    if (!draft.amount || !draft.date) return
+    write([...debts, { ...draft, id: uid(), concept: draft.concept.trim() || 'Plazo de aplazamiento' }])
+    setDraft({ id: '', concept: draft.concept, date: draft.date, amount: 0, paid: false })
+  }
+  return (
+    <Card>
+      <CardHeader
+        title="Aplazamientos y fraccionamientos"
+        subtitle={pending.length ? `${pending.length} plazo${pending.length === 1 ? '' : 's'} pendiente${pending.length === 1 ? '' : 's'} · ${money(total)}` : 'Plazos con Hacienda que te quedan por pagar'}
+        action={
+          <Button size="sm" variant="ghost" onClick={() => setAdding((v) => !v)}>
+            <Plus className="size-3.5" /> Añadir
+          </Button>
+        }
+      />
+      <div className="space-y-2 px-4 pb-4 text-[13px]">
+        {debts.length === 0 && !adding && <p className="text-[12px] text-faint">Si aplazas un modelo, añade aquí cada plazo para que entre en lo que tienes que apartar.</p>}
+        {debts.map((d) => (
+          <div key={d.id} className={cn('group flex items-center gap-3', d.paid && 'text-faint')}>
+            <button
+              onClick={() => update(d.id, { paid: !d.paid })}
+              className={cn('flex size-4.5 shrink-0 items-center justify-center rounded border', d.paid ? 'border-success bg-success text-white' : 'border-border hover:border-accent')}
+              aria-label={d.paid ? 'Marcar como pendiente' : 'Marcar como pagado'}
+              title={d.paid ? 'Pagado' : 'Marcar como pagado'}
+            >
+              {d.paid && <Check className="size-3" />}
+            </button>
+            <span className={cn('w-24 shrink-0 whitespace-nowrap tabular', !d.paid && d.date < today && 'text-danger')}>{fmtDate(d.date, 'd MMM yyyy')}</span>
+            <span className={cn('min-w-0 flex-1 truncate', d.paid && 'line-through')}>{d.concept}</span>
+            <span className="amount">{money(d.amount)}</span>
+            <button className="text-faint opacity-0 hover:text-danger group-hover:opacity-100" onClick={() => write(debts.filter((x) => x.id !== d.id))} aria-label="Eliminar plazo">
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        ))}
+        {adding && (
+          <div className="space-y-2 rounded-md bg-raised/60 p-3">
+            <Input label="Concepto" value={draft.concept} onChange={(e) => setDraft({ ...draft, concept: e.target.value })} placeholder="p. ej. Fraccionamiento 130 1T 2026 · plazo 6/12" />
+            <div className="grid grid-cols-2 gap-2">
+              <Input label="Vencimiento" type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
+              <AmountInput label="Importe" value={draft.amount} onChange={(n) => setDraft({ ...draft, amount: n })} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button size="sm" onClick={() => setAdding(false)}>
+                Cerrar
+              </Button>
+              <Button size="sm" variant="primary" onClick={add} disabled={!draft.amount || !draft.date}>
+                Añadir plazo
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Card>
   )
 }
 

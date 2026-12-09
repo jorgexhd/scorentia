@@ -20,7 +20,7 @@ export const STATE_SCALE: Scale = [
  * Escalas autonómicas (tarifas vigentes en 2025; revisa cada año en la web de la AEAT
  * o en la normativa de tu comunidad, porque cambian con frecuencia).
  */
-export const REGION_SCALES: Record<Exclude<RegionId, 'custom'>, { label: string; scale: Scale }> = {
+export const REGION_SCALES: Record<Exclude<RegionId, 'custom'>, { label: string; scale: Scale; /** Mínimo personal y familiar autonómico respecto al estatal. */ minFactor?: number }> = {
   generic: {
     label: 'General (aproximación media)',
     scale: [
@@ -67,6 +67,7 @@ export const REGION_SCALES: Record<Exclude<RegionId, 'custom'>, { label: string;
   },
   valencia: {
     label: 'Comunitat Valenciana',
+    minFactor: 1.1, // 6.105 € para el contribuyente (renta 2024 y 2025)
     scale: [
       [12000, 9],
       [22000, 12],
@@ -210,14 +211,17 @@ export interface RentaInput {
   pagos130: number
   pension: number // aportaciones a planes de pensiones
   taxes: SettingsData['taxes']
+  /** Aplica la reducción del 20 % por inicio de actividad (art. 32.3 LIRPF). */
+  startReduction?: boolean
 }
 
 export interface RentaResult {
-  actividad: { ingresos: number; gastos: number; dificilJustificacion: number; rendimiento: number; reduccion: number; neto: number }
+  actividad: { ingresos: number; gastos: number; dificilJustificacion: number; rendimiento: number; reduccionInicio: number; reduccion: number; neto: number }
   trabajo: { ingresos: number; cotizaciones: number; otrosGastos: number; rendimiento: number; reduccion: number; neto: number }
   pension: number
   baseLiquidable: number
   minimo: number
+  minimoAutonomico: number
   cuotaEstatal: number
   cuotaAutonomica: number
   cuotaIntegra: number
@@ -240,17 +244,21 @@ export function rentaCalc(input: RentaInput): RentaResult {
   const rnt = work.rendimientoNeto
   // Art. 20: solo si las demás rentas no superan 6.500 €
   const redTrabajo = rnt > 0 && Math.max(0, rna) <= 6500 ? workReduction(rnt) : 0
-  const redActividad = lowIncomeActivityReduction(Math.max(0, rna) + rnt, rna)
-  const actividadNeto = round2(rna - redActividad)
+  // Art. 32.3: 20 % del rendimiento neto positivo (máx. 100.000 €) el primer año con beneficio y el siguiente
+  const redInicio = input.startReduction && rna > 0 ? round2(Math.min(rna, 100000) * 0.2) : 0
+  const rnaReducido = round2(rna - redInicio)
+  const redActividad = lowIncomeActivityReduction(Math.max(0, rnaReducido) + rnt, rnaReducido)
+  const actividadNeto = round2(rnaReducido - redActividad)
   const trabajoNeto = round2(rnt - redTrabajo)
   const general = Math.max(0, actividadNeto + trabajoNeto)
   const pension = round2(Math.min(Math.max(0, input.pension || 0), PENSION_LIMIT, 0.3 * Math.max(0, rna + rnt)))
   const base = round2(Math.max(0, general - pension))
   const minimo = personalMinimum(taxes)
+  const minimoAutonomico = round2(minimo * (taxes.region === 'custom' ? 1 : (REGION_SCALES[taxes.region ?? 'generic']?.minFactor ?? 1)))
   const reg = regionScale(taxes)
-  const half = (scale: Scale) => round2(Math.max(0, applyScale(base, scale) - applyScale(Math.min(minimo, base), scale)))
-  const cuotaEstatal = half(STATE_SCALE)
-  const cuotaAutonomica = half(reg)
+  const half = (scale: Scale, min: number) => round2(Math.max(0, applyScale(base, scale) - applyScale(Math.min(min, base), scale)))
+  const cuotaEstatal = half(STATE_SCALE, minimo)
+  const cuotaAutonomica = half(reg, minimoAutonomico)
   const cuotaIntegra = round2(cuotaEstatal + cuotaAutonomica)
   const dobleImposicion = round2(Math.min(activity.extranjeras, cuotaIntegra))
   const cuotaLiquida = round2(cuotaIntegra - dobleImposicion)
@@ -263,6 +271,7 @@ export function rentaCalc(input: RentaInput): RentaResult {
       gastos: round2(activity.gastos),
       dificilJustificacion: round2(activity.dificilJustificacion),
       rendimiento: rna,
+      reduccionInicio: redInicio,
       reduccion: redActividad,
       neto: actividadNeto,
     },
@@ -277,6 +286,7 @@ export function rentaCalc(input: RentaInput): RentaResult {
     pension,
     baseLiquidable: base,
     minimo,
+    minimoAutonomico,
     cuotaEstatal,
     cuotaAutonomica,
     cuotaIntegra,

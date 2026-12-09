@@ -148,6 +148,11 @@ export interface ExpenseTotals {
   irpfExpenseEur: number
 }
 
+/** % del IVA soportado que se deduce: el propio si lo tiene (vivienda afecta), si no la afectación. */
+export function vatPct(e: Pick<Expense, 'deductible_pct' | 'meta'>) {
+  return Number(e.meta?.vat_pct ?? e.deductible_pct ?? 100) / 100
+}
+
 export function expenseTotals(e: Expense): ExpenseTotals {
   const base = round2(Number(e.base || 0))
   const rate = Number(e.vat_rate || 0)
@@ -156,10 +161,12 @@ export function expenseTotals(e: Expense): ExpenseTotals {
   const irpf = round2((base * Number(e.irpf_rate || 0)) / 100)
   const total = round2(base + vat - irpf)
   const pct = Number(e.deductible_pct ?? 100) / 100
-  const deductibleVat = e.vat_deductible ? round2((vat + ispVat) * pct) : 0
+  const deductibleVat = e.vat_deductible ? round2((vat + ispVat) * vatPct(e)) : 0
   const fx = Number(e.exchange_rate || 1)
-  const nonDeductibleCost = e.vat_deductible ? 0 : vat + ispVat
-  const irpfExpense = e.is_asset ? 0 : round2((base + nonDeductibleCost) * pct)
+  // El IVA no deducible de la parte afecta en el IRPF es más gasto (si el IVA se deduce en menor
+  // proporción que la afectación). El IVA de la parte privada no es gasto.
+  const nonDeductibleCost = e.vat_deductible ? round2((vat + ispVat) * Math.max(0, pct - vatPct(e))) : round2((vat + ispVat) * pct)
+  const irpfExpense = e.is_asset ? 0 : round2(base * pct + nonDeductibleCost)
   return {
     base,
     vat,
@@ -292,8 +299,7 @@ export function model303Raw(ctx: FinanceCtx, year: number, q: Quarter): Omit<Mod
   const intraInversion = emptyBV()
   for (const e of expensesIn(ctx, range)) {
     const t = expenseTotals(e)
-    const pct = Number(e.deductible_pct ?? 100) / 100
-    const dedBase = e.vat_deductible ? round2(t.baseEur * pct) : 0
+    const dedBase = e.vat_deductible ? round2(t.baseEur * vatPct(e)) : 0
     if (e.tax_regime === 'national') {
       if (t.vatEur === 0) continue
       const bucket = e.is_asset ? interiorInversion : interiorCorriente
@@ -481,7 +487,10 @@ export function model130(ctx: FinanceCtx, year: number, q: Quarter): Model130 {
         ingresosSinRetencion: y.sinRet,
       },
     }
-    if (r07 > 0) anteriores += r07
+    // Casilla 05: lo ingresado en trimestres anteriores; si ya se presentó, cuenta lo presentado
+    const filed = i < q ? ctx.settings.filings?.[`130-${year}-${i}`] : undefined
+    if (filed) anteriores += Math.max(0, Number(filed.amount) || 0)
+    else if (r07 > 0) anteriores += r07
   }
   return result!
 }
@@ -669,7 +678,10 @@ export function annualNet(ctx: FinanceCtx, year: number) {
 export function annualEstimate(ctx: FinanceCtx, year: number, pension = ctx.settings.forecast?.pension ?? 0): RentaResult {
   const a = activityTotals(ctx, yearRange(year))
   let pagos = 0
-  for (const q of [1, 2, 3, 4] as Quarter[]) pagos += model130Quarter(ctx, year, q)
+  for (const q of [1, 2, 3, 4] as Quarter[]) {
+    const filed = ctx.settings.filings?.[`130-${year}-${q}`]
+    pagos += filed ? Math.max(0, Number(filed.amount) || 0) : model130Quarter(ctx, year, q)
+  }
   return rentaCalc({
     activity: {
       ingresos: a.ingresos,
@@ -682,6 +694,7 @@ export function annualEstimate(ctx: FinanceCtx, year: number, pension = ctx.sett
     pagos130: round2(pagos),
     pension,
     taxes: ctx.settings.taxes,
+    startReduction: (ctx.settings.taxes.start_reduction_years ?? []).includes(year),
   })
 }
 
@@ -738,7 +751,7 @@ export function periodSummary(ctx: FinanceCtx, range: [string, string]) {
   for (const e of expensesIn(ctx, range)) {
     const t = expenseTotals(e)
     gastos += e.is_asset ? 0 : t.irpfExpenseEur
-    vatIn += t.deductibleVatEur - t.ispVatEur * (e.vat_deductible ? Number(e.deductible_pct ?? 100) / 100 : 0)
+    vatIn += t.deductibleVatEur - t.ispVatEur * (e.vat_deductible ? vatPct(e) : 0)
   }
   for (const e of ctx.expenses.filter((x) => x.is_asset && isRealExpense(x) && x.date <= range[1])) gastos += amortizationIn(e, range)
   return {

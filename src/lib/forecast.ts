@@ -167,10 +167,11 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
     // 130 acumulado
     cum = add(cum, totals)
     let m130: number
-    if (status === 'past') {
+    const filed130 = settings.filings?.[`130-${year}-${q}`]
+    if (status === 'past' || filed130) {
       const m = model130(ctx, year, q)
-      m130 = m.aIngresar
-      anteriores = m.anteriores + Math.max(0, m.resultado07)
+      m130 = filed130 ? Math.max(0, Number(filed130.amount) || 0) : m.aIngresar
+      anteriores = m.anteriores + (filed130 ? m130 : Math.max(0, m.resultado07))
     } else {
       const pre = cum.ingresos - cum.gastos
       const net = pre - hardToJustify(settings, pre)
@@ -194,6 +195,7 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
     pagos130,
     pension: opts.pension || 0,
     taxes: settings.taxes,
+    startReduction: (settings.taxes.start_reduction_years ?? []).includes(year),
   })
   const rentaRegistered = annualEstimate(ctx, year)
   const reta = retaAnalysis({
@@ -272,6 +274,22 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
       amount: reta.regularization,
       status: 'estimated',
     })
+  // Aplazamientos y fraccionamientos pendientes (ya son deuda: cuentan como devengado)
+  let debtsOwed = 0
+  for (const d of settings.debts ?? []) {
+    if (d.paid) continue
+    const amount = round2(Number(d.amount) || 0)
+    debtsOwed += amount
+    payments.push({
+      key: `debt-${d.id}`,
+      date: d.date,
+      title: d.concept || 'Plazo de aplazamiento',
+      detail: d.date < today ? 'Plazo vencido sin marcar como pagado' : 'Plazo de aplazamiento o fraccionamiento',
+      models: ['Aplazamiento'],
+      amount,
+      status: d.date < today ? 'overdue' : 'due',
+    })
+  }
   payments.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'))
 
   const open = payments.filter((p) => p.status !== 'filed' && p.amount > 0)
@@ -289,6 +307,7 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
   const prevRenta = payments.find((p) => p.key === `renta-${prev}`)
   if (prevRenta && prevRenta.amount > 0) accrued += prevRenta.amount
   if (reta.regularization > 0) accrued += reta.regularization * (Math.min(elapsed, 12) / 12)
+  accrued += debtsOwed
   const accruedNow = round2(accrued)
 
   const rentaDate = new Date(`${year + 1}-06-30T12:00:00`)

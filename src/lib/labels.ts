@@ -78,3 +78,10 @@ export const ACCOUNT_KINDS = [
   { value: 'cash', label: 'Efectivo' },
   { value: 'other', label: 'Otra' },
 ]
+
+/** Opciones del desplegable interno de cuentas (dónde se cobró o pagó). */
+export function accountOptions(list: string[] | undefined, current?: string) {
+  const names = [...(list ?? [])]
+  if (current && !names.includes(current)) names.push(current)
+  return names.map((n) => ({ value: n, label: n }))
+}

@@ -8,7 +8,7 @@ import { PeriodPicker, usePeriod } from '@/hooks/usePeriod'
 import { CURRENCIES, defaultTaxes, flag } from '@/lib/countries'
 import { fmtDate, fmtShort, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
-import { PAY_STATE, ROYALTY_TYPES } from '@/lib/labels'
+import { accountOptions, PAY_STATE, ROYALTY_TYPES } from '@/lib/labels'
 import { blankDoc, newLine } from '@/lib/sales'
 import { docPayState, docTotals } from '@/lib/tax'
 import type { FileRow, SalesDoc } from '@/lib/types'
@@ -268,6 +268,7 @@ function RoyaltyDrawer({ doc, onClose }: { doc: SalesDoc | null; onClose: () => 
           <Input label="Periodo liquidado" value={d.meta?.period ?? ''} onChange={(e) => set({ meta: { ...d.meta, period: e.target.value } })} placeholder="p. ej. 2.º semestre 2026" />
           <Select label="Tipo de derecho" value={d.meta?.right_type ?? ''} onChange={(e) => set({ meta: { ...d.meta, right_type: e.target.value } })} options={ROYALTY_TYPES.map((r) => ({ value: r.id, label: r.name }))} placeholder="—" />
           <Select label="Categoría de ingreso" value={d.category ?? ''} onChange={(e) => set({ category: e.target.value })} options={settings.income_categories.map((c) => ({ value: c.id, label: c.name }))} />
+          <Select label="Cuenta de cobro" value={d.meta?.account ?? ''} onChange={(e) => set({ meta: { ...d.meta, account: e.target.value || undefined } })} options={[{ value: '', label: 'Sin indicar' }, ...accountOptions(settings.accounts, d.meta?.account)]} hint="Solo para ti" />
           <Input label="Concepto" value={line.concept} onChange={(e) => setLine({ concept: e.target.value })} placeholder="Liquidación de derechos" wrapClass="md:col-span-2" />
         </div>
 

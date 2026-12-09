@@ -139,9 +139,16 @@ export default function Taxes() {
 
   const FilingStatus = ({ k, label, amount }: { k: string; label: string; amount: number }) => {
     const f = filings[k]
+    const differs = f && Math.abs((Number(f.amount) || 0) - Math.max(0, amount)) > 0.01
     return f ? (
-      <button onClick={() => unmark(k)} className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success" title="Pulsa para desmarcar">
+      <button
+        onClick={() => unmark(k)}
+        className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success"
+        title={[`Importe presentado: ${money(Number(f.amount) || 0)}`, f.note, 'Pulsa para desmarcar'].filter(Boolean).join('\n')}
+      >
         <Check className="size-3.5" /> Presentado {fmtShort(f.filed_at)}
+        {differs && <span className="font-normal opacity-80">· {money(Number(f.amount) || 0)}</span>}
+        {f.note && <span className="font-normal opacity-80">· {f.note}</span>}
       </button>
     ) : (
       <Button size="sm" onClick={() => markFiled(k, label, amount)}>
@@ -556,6 +563,7 @@ export default function Taxes() {
               <Casilla label="Gastos deducibles y amortizaciones" value={renta.actividad.gastos} />
               <Casilla label="Provisión gastos de difícil justificación" value={renta.actividad.dificilJustificacion} />
               <Casilla label="Rendimiento neto de la actividad" value={renta.actividad.rendimiento} strong />
+              {renta.actividad.reduccionInicio > 0 && <Casilla label="Reducción por inicio de actividad (art. 32.3)" value={-renta.actividad.reduccionInicio} hint="20 % el primer año con rendimiento positivo y el siguiente" />}
               {renta.actividad.reduccion > 0 && <Casilla label="Reducción por rentas bajas (art. 32.2)" value={-renta.actividad.reduccion} />}
               {renta.trabajo.ingresos > 0 && (
                 <>
@@ -569,7 +577,7 @@ export default function Taxes() {
               {renta.pension > 0 && <Casilla label="Aportaciones a planes de pensiones" value={-renta.pension} />}
               <Casilla label="Base liquidable general" value={renta.baseLiquidable} strong />
               <Casilla label="Cuota estatal" value={renta.cuotaEstatal} hint={`Mínimo personal y familiar: ${money(renta.minimo)}`} />
-              <Casilla label="Cuota autonómica" value={renta.cuotaAutonomica} hint={renta.regionLabel} />
+              <Casilla label="Cuota autonómica" value={renta.cuotaAutonomica} hint={renta.minimoAutonomico !== renta.minimo ? `${renta.regionLabel} · mínimo ${money(renta.minimoAutonomico)}` : renta.regionLabel} />
               {renta.dobleImposicion > 0 && <Casilla label="Deducción por doble imposición internacional" value={-renta.dobleImposicion} hint="Impuestos retenidos en el extranjero" />}
               <Casilla label="Cuota líquida" value={renta.cuotaLiquida} strong />
               <Casilla label="Retenciones de clientes" value={-renta.retencionesActividad} />

@@ -9,7 +9,7 @@ import { db } from '@/lib/db'
 import { contactRegime, CURRENCIES, REGIME_LABEL } from '@/lib/countries'
 import { fmtDate, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
-import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
+import { accountOptions, DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
 import { applyContactTaxes, assignNumber, blankDoc, duplicateDoc, LEGAL_MENTIONS, newLine } from '@/lib/sales'
 import { docPayState, docReserve, docTotals, lineBase } from '@/lib/tax'
 import { projectWorkflow } from '@/lib/projects'
@@ -419,6 +419,15 @@ export default function SalesEditor() {
               hint={contact && contactRegime(contact) !== doc.tax_regime ? `El régimen habitual de este cliente es «${REGIME_LABEL[contactRegime(contact)]}»` : undefined}
             />
             {doc.tax_regime !== 'national' && <p className="text-[12px] text-faint leading-relaxed">Se añadirá al PDF: «{LEGAL_MENTIONS[doc.tax_regime][doc.language]}»</p>}
+            {!isQuote && (
+              <Select
+                label="Cuenta de cobro"
+                value={doc.meta?.account ?? ''}
+                onChange={(e) => set({ meta: { ...(doc.meta ?? {}), account: e.target.value || undefined } })}
+                options={[{ value: '', label: 'Sin indicar' }, ...accountOptions(settings.accounts, doc.meta?.account)]}
+                hint="Solo para ti, no sale en el PDF"
+              />
+            )}
             <div className="grid grid-cols-2 gap-3">
               <Select label="Moneda" value={doc.currency} onChange={(e) => set({ currency: e.target.value, exchange_rate: 1 })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
               <Select
