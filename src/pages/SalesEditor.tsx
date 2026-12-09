@@ -1,0 +1,493 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { AlertTriangle, Ban, Check, ChevronLeft, Copy, Download, FileMinus, FileText, GripVertical, MoreHorizontal, Plus, RefreshCw, Send, Trash2, Undo2, Wallet, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { useMutations, useRows } from '@/hooks/useData'
+import { useSettings } from '@/hooks/useSettings'
+import { useWorkflowIndex } from '@/hooks/useDomain'
+import { db } from '@/lib/db'
+import { contactRegime, CURRENCIES, REGIME_LABEL } from '@/lib/countries'
+import { fmtDate, money, round2, todayISO } from '@/lib/format'
+import { eurRate } from '@/lib/fx'
+import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
+import { applyContactTaxes, assignNumber, blankDoc, duplicateDoc, LEGAL_MENTIONS, newLine } from '@/lib/sales'
+import { docPayState, docReserve, docTotals, lineBase } from '@/lib/tax'
+import { projectWorkflow } from '@/lib/projects'
+import type { DocLine, DocType, SalesDoc, TaxRegime } from '@/lib/types'
+import { AmountInput, Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Select, Textarea } from '@/components/ui'
+import { Menu, useConfirm } from '@/components/ui/overlay'
+import { ContactSelect, ProjectSelect } from '@/components/ContactForm'
+import { PaymentModal } from '@/components/finance/PaymentModal'
+import { downloadBlob } from '@/lib/csv'
+
+const VAT_OPTS = [21, 10, 4, 0].map((v) => ({ value: String(v), label: `${v} %` }))
+const IRPF_OPTS = [0, 7, 15, 19].map((v) => ({ value: String(v), label: `${v} %` }))
+
+export default function SalesEditor() {
+  const { id } = useParams()
+  const [params] = useSearchParams()
+  const nav = useNavigate()
+  const { rows: docs, loading } = useRows('sales_docs')
+  const { rows: contacts } = useRows('contacts')
+  const { rows: projects } = useRows('projects')
+  const { rows: items } = useRows('items')
+  const { rows: movements } = useRows('movements')
+  const { settings } = useSettings()
+  const { idx } = useWorkflowIndex()
+  const m = useMutations('sales_docs')
+  const mm = useMutations('movements')
+  const confirm = useConfirm()
+  const isNew = id === 'nuevo'
+  const [doc, setDoc] = useState<SalesDoc | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [payOpen, setPayOpen] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const loadedFor = useRef<string | null>(null)
+
+  // Carga / construcción inicial del documento
+  useEffect(() => {
+    if (loading) return
+    const key = `${id}?${params.toString()}`
+    if (loadedFor.current === key) return
+    if (!isNew) {
+      const found = docs.find((d) => d.id === id)
+      if (found) {
+        setDoc(structuredClone(found))
+        loadedFor.current = key
+      }
+      return
+    }
+    const type = (params.get('tipo') as DocType) || 'invoice'
+    let d: SalesDoc
+    const from = params.get('desde') && docs.find((x) => x.id === params.get('desde'))
+    const rect = params.get('rectifica') && docs.find((x) => x.id === params.get('rectifica'))
+    const conv = params.get('convertir') && docs.find((x) => x.id === params.get('convertir'))
+    if (rect) {
+      d = { ...duplicateDoc(rect, 'credit_note'), series: settings.invoicing.series.credit_note, rectifies_id: rect.id, lines: rect.lines.map((l) => ({ ...l, id: crypto.randomUUID(), qty: -Math.abs(l.qty) })), notes: null }
+    } else if (conv) {
+      d = { ...duplicateDoc(conv, 'invoice'), series: settings.invoicing.series.invoice, converted_from_id: conv.id }
+    } else if (from) {
+      d = { ...duplicateDoc(from, from.doc_type), series: from.series }
+    } else {
+      const project = projects.find((p) => p.id === params.get('proyecto'))
+      const contact = contacts.find((c) => c.id === (params.get('cliente') ?? project?.client_id))
+      d = blankDoc(type, settings, contact)
+      if (project) {
+        d.project_id = project.id
+        d.currency = project.currency || d.currency
+        const its = items.filter((i) => i.project_id === project.id && Number(i.fee) > 0).sort((a, b) => a.position - b.position)
+        const base = d.lines[0]
+        if (its.length) d.lines = its.map((i) => newLine(base.vat, base.irpf, { concept: `${project.name} — ${i.title}`, price: Number(i.fee) }))
+        else if (project.budget) d.lines = [newLine(base.vat, base.irpf, { concept: project.name, price: Number(project.budget) })]
+        else d.lines = [newLine(base.vat, base.irpf, { concept: project.name })]
+      }
+    }
+    setDoc(d)
+    setDirty(true)
+    loadedFor.current = key
+  }, [loading, id, isNew, params, docs, contacts, projects, items, settings])
+
+  // Tipo de cambio automático
+  useEffect(() => {
+    if (!doc || doc.currency === 'EUR' || doc.exchange_rate !== 1) return
+    eurRate(doc.currency, doc.issue_date)
+      .then((r) => setDoc((d) => (d ? { ...d, exchange_rate: round2(r * 10000) / 10000 } : d)))
+      .catch(() => toast.message('Introduce el tipo de cambio manualmente', { description: 'No se ha podido consultar el BCE.' }))
+  }, [doc?.currency, doc?.issue_date]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const contact = useMemo(() => contacts.find((c) => c.id === doc?.contact_id), [contacts, doc?.contact_id])
+  const totals = useMemo(() => (doc ? docTotals(doc) : null), [doc])
+  const today = todayISO()
+
+  if (loading || !doc || !totals) {
+    if (!loading && !isNew && !docs.find((d) => d.id === id)) return <EmptyState title="Documento no encontrado" action={<Button onClick={() => nav('/facturas')}>Volver</Button>} />
+    return <PageSkeleton />
+  }
+
+  const set = (patch: Partial<SalesDoc>) => {
+    setDoc((d) => (d ? { ...d, ...patch } : d))
+    setDirty(true)
+  }
+  const setLine = (lineId: string, patch: Partial<DocLine>) => set({ lines: doc.lines.map((l) => (l.id === lineId ? { ...l, ...patch } : l)) })
+
+  const isQuote = doc.doc_type === 'quote' || doc.doc_type === 'proforma'
+  const isDraft = doc.status === 'draft'
+  const persisted = docs.some((d) => d.id === doc.id)
+  const pay = docPayState(doc, movements, today)
+  const stateInfo = isQuote ? QUOTE_STATE[doc.status] : PAY_STATE[pay.state]
+  const reserve = docReserve(doc, settings)
+  const listPath = isQuote ? '/presupuestos' : '/facturas'
+  const rectified = doc.rectifies_id ? docs.find((d) => d.id === doc.rectifies_id) : undefined
+  const payments = movements.filter((mv) => mv.invoice_id === doc.id).sort((a, b) => a.date.localeCompare(b.date))
+
+  async function save(patch: Partial<SalesDoc> = {}, quiet = false) {
+    const next = { ...doc!, ...patch }
+    if (!next.lines.some((l) => l.concept.trim() || l.price)) {
+      toast.error('Añade al menos una línea con concepto o importe')
+      return null
+    }
+    setSaving(true)
+    try {
+      const saved = persisted ? await m.update(next.id, next) : await m.create(next)
+      if (!persisted && next.converted_from_id) await m.update(next.converted_from_id, { status: 'invoiced' })
+      setDoc(structuredClone({ ...next, ...saved }))
+      setDirty(false)
+      if (!quiet) toast.success('Guardado')
+      if (!persisted) {
+        loadedFor.current = `${next.id}?`
+        nav(`/ventas/${next.id}`, { replace: true })
+      }
+      return saved
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function issue() {
+    if (!doc!.contact_id) {
+      toast.error('Selecciona un cliente antes de emitir')
+      return
+    }
+    const num = assignNumber(doc!, docs, settings)
+    const saved = await save({ ...num, status: isQuote ? 'sent' : 'issued' }, true)
+    if (saved) toast.success(`${DOC_TYPE[doc!.doc_type].label} ${num.code} emitida`)
+  }
+
+  async function getLogo() {
+    const path = settings.profile.logo_path
+    if (!path) return null
+    try {
+      const url = await db.storage.url(path)
+      const blob = await (await fetch(url)).blob()
+      return await new Promise<string>((res) => {
+        const r = new FileReader()
+        r.onload = () => res(String(r.result))
+        r.readAsDataURL(blob)
+      })
+    } catch {
+      return null
+    }
+  }
+
+  async function downloadPdf() {
+    setPdfBusy(true)
+    try {
+      const { renderInvoicePdf } = await import('@/components/finance/InvoicePdf')
+      const blob = await renderInvoicePdf({ doc: doc!, contact, settings, logo: await getLogo(), rectifiesCode: rectified?.code })
+      const name = `${DOC_TYPE[doc!.doc_type][doc!.language === 'en' ? 'en' : 'label']} ${doc!.code ?? 'borrador'}${contact ? ` - ${contact.name}` : ''}.pdf`
+      downloadBlob(blob, name.replace(/[/\\?%*:|"<>]/g, '-'))
+    } catch (e) {
+      toast.error('No se ha podido generar el PDF', { description: String(e) })
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
+  async function remove() {
+    const ok = await confirm({
+      title: `¿Eliminar ${DOC_TYPE[doc!.doc_type].label.toLowerCase()} ${doc!.code ?? '(borrador)'}?`,
+      description: doc!.code && !isQuote ? 'Eliminar facturas emitidas rompe la numeración correlativa. Para corregirla es mejor emitir una rectificativa o anularla.' : 'Esta acción no se puede deshacer.',
+      confirmLabel: 'Eliminar',
+      danger: true,
+    })
+    if (!ok) return
+    if (persisted) await m.remove(doc!.id)
+    nav(listPath)
+  }
+
+  const addFromCues = () => {
+    const project = projects.find((p) => p.id === doc.project_id)
+    if (!project) return
+    const its = items.filter((i) => i.project_id === project.id).sort((a, b) => a.position - b.position)
+    const wf = projectWorkflow(project, idx)
+    const base = doc.lines[0] ?? newLine(settings.taxes.vat_default, 0)
+    const lines = its.map((i) => newLine(base.vat, base.irpf, { concept: `${wf?.item_label ?? 'Cue'} — ${i.title}`, price: Number(i.fee || 0) }))
+    set({ lines: [...doc.lines.filter((l) => l.concept || l.price), ...lines] })
+  }
+
+  return (
+    <div className="pb-16">
+      <Link to={listPath} className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-text">
+        <ChevronLeft className="size-4" /> {isQuote ? 'Presupuestos' : 'Facturas'}
+      </Link>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[26px] font-semibold tracking-tight">
+              {DOC_TYPE[doc.doc_type].label} <span className="mono text-muted">{doc.code ?? (persisted ? 'borrador' : 'nueva')}</span>
+            </h1>
+            {stateInfo && <Badge tone={stateInfo.tone}>{stateInfo.label}</Badge>}
+            {dirty && <span className="text-[12px] text-faint">Cambios sin guardar</span>}
+          </div>
+          {rectified && (
+            <p className="mt-1 text-muted text-[13px]">
+              Rectifica a{' '}
+              <Link className="mono hover:underline" to={`/ventas/${rectified.id}`}>
+                {rectified.code}
+              </Link>
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {persisted && (
+            <Button icon={<Download className="size-4" />} onClick={downloadPdf} loading={pdfBusy}>
+              PDF
+            </Button>
+          )}
+          {!isDraft && !isQuote && doc.status !== 'cancelled' && pay.state !== 'paid' && persisted && (
+            <Button icon={<Wallet className="size-4" />} onClick={() => setPayOpen(true)}>
+              Registrar cobro
+            </Button>
+          )}
+          {doc.doc_type === 'quote' && doc.status !== 'invoiced' && persisted && (
+            <Button icon={<FileText className="size-4" />} onClick={() => nav(`/ventas/nuevo?tipo=invoice&convertir=${doc.id}`)}>
+              Convertir en factura
+            </Button>
+          )}
+          {(dirty || !persisted) && (
+            <Button variant={isDraft ? 'secondary' : 'primary'} onClick={() => save()} loading={saving}>
+              {isDraft ? 'Guardar borrador' : 'Guardar cambios'}
+            </Button>
+          )}
+          {isDraft && (
+            <Button variant="primary" icon={<Send className="size-4" />} onClick={issue} loading={saving}>
+              {isQuote ? 'Emitir' : 'Emitir factura'}
+            </Button>
+          )}
+          {persisted && (
+            <Menu
+              trigger={
+                <Button size="icon" aria-label="Más acciones">
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              }
+              items={[
+                { label: 'Duplicar', icon: <Copy />, onSelect: () => nav(`/ventas/nuevo?desde=${doc.id}`) },
+                ...(doc.doc_type === 'invoice' && !isDraft ? [{ label: 'Crear factura rectificativa', icon: <FileMinus />, onSelect: () => nav(`/ventas/nuevo?tipo=credit_note&rectifica=${doc.id}`) }] : []),
+                ...(doc.doc_type === 'quote'
+                  ? [
+                      { label: 'Marcar como aceptado', icon: <Check />, onSelect: () => save({ status: 'accepted' }) },
+                      { label: 'Marcar como rechazado', icon: <X />, onSelect: () => save({ status: 'rejected' }) },
+                    ]
+                  : []),
+                ...(!isDraft && !isQuote && doc.status !== 'cancelled' ? [{ label: 'Anular', icon: <Ban />, onSelect: () => save({ status: 'cancelled' }) }] : []),
+                ...(!isDraft ? [{ label: 'Volver a borrador', icon: <Undo2 />, onSelect: () => save({ status: 'draft' }) }] : []),
+                { separator: true, label: '' },
+                { label: 'Eliminar', icon: <Trash2 />, danger: true, onSelect: remove },
+              ]}
+            />
+          )}
+        </div>
+      </div>
+
+      {!isDraft && !isQuote && dirty && (
+        <div className="mb-4 flex items-center gap-2 rounded-card border border-warning/30 bg-warning-soft px-4 py-2.5 text-[13px] text-warning">
+          <AlertTriangle className="size-4 shrink-0" /> Estás modificando una factura emitida. Si ya la enviaste, lo correcto es emitir una rectificativa.
+        </div>
+      )}
+
+      <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
+        <div className="space-y-5 min-w-0">
+          <Card className="p-5">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="md:col-span-2">
+                <ContactSelect
+                  label="Cliente"
+                  kind="client"
+                  value={doc.contact_id}
+                  onChange={(_, c) => {
+                    setDoc((d) => (d ? applyContactTaxes(d, c, settings) : d))
+                    setDirty(true)
+                  }}
+                  placeholder="Selecciona un cliente"
+                />
+              </div>
+              <ProjectSelect value={doc.project_id} onChange={(pid) => set({ project_id: pid })} />
+              <Input label="Fecha de emisión" type="date" value={doc.issue_date} onChange={(e) => set({ issue_date: e.target.value })} />
+              <Input label={doc.doc_type === 'quote' ? 'Válido hasta' : 'Vencimiento'} type="date" value={doc.due_date ?? ''} onChange={(e) => set({ due_date: e.target.value || null })} />
+              <Select label="Categoría de ingreso" value={doc.category ?? ''} onChange={(e) => set({ category: e.target.value || null })} options={settings.income_categories.map((c) => ({ value: c.id, label: c.name }))} />
+            </div>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <CardHeader
+              title="Conceptos"
+              action={
+                doc.project_id ? (
+                  <Button size="sm" variant="ghost" onClick={addFromCues}>
+                    Añadir desde cues
+                  </Button>
+                ) : undefined
+              }
+            />
+            <div className="overflow-x-auto">
+              <table className="data-table min-w-[760px]">
+                <thead>
+                  <tr>
+                    <th className="w-6" />
+                    <th>Concepto</th>
+                    <th className="num w-20">Cant.</th>
+                    <th className="num w-32">Precio</th>
+                    <th className="num w-20">Dto. %</th>
+                    <th className="w-24">IVA</th>
+                    <th className="w-24">IRPF</th>
+                    <th className="num w-32">Importe</th>
+                    <th className="w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {doc.lines.map((l) => (
+                    <tr key={l.id} className="align-top">
+                      <td className="pt-3 text-faint">
+                        <GripVertical className="size-4" />
+                      </td>
+                      <td className="py-2">
+                        <Input value={l.concept} onChange={(e) => setLine(l.id, { concept: e.target.value })} placeholder="Composición de música original…" aria-label="Concepto" />
+                        <input value={l.description ?? ''} onChange={(e) => setLine(l.id, { description: e.target.value })} placeholder="Descripción (opcional)" className="mt-1 w-full bg-transparent px-2.5 text-[12px] text-muted outline-none placeholder:text-faint" aria-label="Descripción" />
+                      </td>
+                      <td className="py-2">
+                        <Input type="number" step="any" value={l.qty} onChange={(e) => setLine(l.id, { qty: Number(e.target.value) })} className="text-right tabular" aria-label="Cantidad" />
+                      </td>
+                      <td className="py-2">
+                        <AmountInput value={l.price} onChange={(n) => setLine(l.id, { price: n })} aria-label="Precio" />
+                      </td>
+                      <td className="py-2">
+                        <Input type="number" min={0} max={100} value={l.discount || ''} onChange={(e) => setLine(l.id, { discount: Number(e.target.value) })} className="text-right tabular" placeholder="0" aria-label="Descuento" />
+                      </td>
+                      <td className="py-2">
+                        <Select value={String(l.vat)} onChange={(e) => setLine(l.id, { vat: Number(e.target.value) })} options={VAT_OPTS} aria-label="IVA" />
+                      </td>
+                      <td className="py-2">
+                        <Select value={String(l.irpf)} onChange={(e) => setLine(l.id, { irpf: Number(e.target.value) })} options={IRPF_OPTS} aria-label="IRPF" />
+                      </td>
+                      <td className="num pt-4 font-medium">{money(lineBase(l), doc.currency)}</td>
+                      <td className="pt-2">
+                        <Button variant="ghost" size="icon-sm" aria-label="Eliminar línea" onClick={() => set({ lines: doc.lines.filter((x) => x.id !== l.id) })} disabled={doc.lines.length === 1}>
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-4 py-3">
+              <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={() => set({ lines: [...doc.lines, newLine(doc.lines.at(-1)?.vat ?? settings.taxes.vat_default, doc.lines.at(-1)?.irpf ?? 0)] })}>
+                Añadir línea
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="p-5 grid gap-4 md:grid-cols-2">
+            <Textarea label="Notas visibles en el documento" value={doc.notes ?? ''} onChange={(e) => set({ notes: e.target.value || null })} rows={3} />
+            <Textarea label="Pie de página" value={doc.footer ?? ''} onChange={(e) => set({ footer: e.target.value || null })} rows={3} placeholder="Por defecto: tus datos fiscales" />
+          </Card>
+        </div>
+
+        <div className="space-y-5">
+          <Card className="p-5">
+            <div className="space-y-2 text-[13px]">
+              {totals.discount > 0 && <Row label="Descuento" value={`-${money(totals.discount, doc.currency)}`} />}
+              <Row label="Base imponible" value={money(totals.base, doc.currency)} />
+              {totals.byVat.map((g) => (
+                <Row key={g.rate} label={`IVA ${g.rate} %`} value={money(g.vat, doc.currency)} />
+              ))}
+              {totals.irpf !== 0 && <Row label={`Retención IRPF${totals.irpfRate > 0 ? ` ${totals.irpfRate} %` : ''}`} value={`-${money(totals.irpf, doc.currency)}`} />}
+              <div className="flex items-baseline justify-between border-t border-border-soft pt-3">
+                <span className="font-semibold">Total</span>
+                <span className="text-[22px] font-semibold amount">{money(totals.total, doc.currency)}</span>
+              </div>
+              {doc.currency !== 'EUR' && <Row label="Equivalente en euros" value={money(totals.totalEur)} muted />}
+            </div>
+            {reserve > 0 && !isQuote && (
+              <div className="mt-4 rounded-md bg-info-soft px-3 py-2.5 text-[12px] leading-relaxed text-info">
+                <strong className="font-semibold">Aparta {money(reserve)}</strong> para el modelo 130: este cliente no te practica retención, así que tributa el {settings.taxes.foreign_reserve_rate} % del ingreso en tu pago trimestral.
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5 space-y-4">
+            <Select
+              label="Régimen de IVA"
+              value={doc.tax_regime}
+              onChange={(e) => {
+                const r = e.target.value as TaxRegime
+                set({ tax_regime: r, lines: r === 'national' ? doc.lines : doc.lines.map((l) => ({ ...l, vat: 0, irpf: 0 })) })
+              }}
+              options={(Object.keys(REGIME_LABEL) as TaxRegime[]).map((r) => ({ value: r, label: REGIME_LABEL[r] }))}
+              hint={contact && contactRegime(contact) !== doc.tax_regime ? `El régimen habitual de este cliente es «${REGIME_LABEL[contactRegime(contact)]}»` : undefined}
+            />
+            {doc.tax_regime !== 'national' && <p className="text-[12px] text-faint leading-relaxed">Se añadirá al PDF: «{LEGAL_MENTIONS[doc.tax_regime][doc.language]}»</p>}
+            <div className="grid grid-cols-2 gap-3">
+              <Select label="Moneda" value={doc.currency} onChange={(e) => set({ currency: e.target.value, exchange_rate: 1 })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
+              <Select
+                label="Idioma"
+                value={doc.language}
+                onChange={(e) => set({ language: e.target.value as 'es' | 'en' })}
+                options={[
+                  { value: 'es', label: 'Español' },
+                  { value: 'en', label: 'English' },
+                ]}
+              />
+            </div>
+            {doc.currency !== 'EUR' && (
+              <div className="flex items-end gap-2">
+                <Input label={`1 ${doc.currency} = … EUR`} type="number" step="0.0001" value={doc.exchange_rate} onChange={(e) => set({ exchange_rate: Number(e.target.value) || 1 })} className="tabular" wrapClass="flex-1" hint="Tipo de referencia del BCE del día de emisión" />
+                <Button
+                  size="icon"
+                  aria-label="Actualizar tipo de cambio"
+                  className="mb-[22px]"
+                  onClick={() =>
+                    eurRate(doc.currency, doc.issue_date)
+                      .then((r) => set({ exchange_rate: round2(r * 10000) / 10000 }))
+                      .catch(() => toast.error('No se ha podido consultar el BCE'))
+                  }
+                >
+                  <RefreshCw className="size-4" />
+                </Button>
+              </div>
+            )}
+            {doc.tax_regime === 'export' && (
+              <AmountInput label={`Retención en origen (${doc.currency})`} hint="Si el cliente extranjero te retuvo impuestos en su país (deducible en la renta)." value={doc.foreign_withholding} onChange={(n) => set({ foreign_withholding: n })} currency={doc.currency} placeholder="0" />
+            )}
+          </Card>
+
+          {!isQuote && persisted && !isDraft && (
+            <Card>
+              <CardHeader title="Cobros" subtitle={pay.state === 'paid' ? 'Cobrada por completo' : `Pendiente ${money(pay.pending, doc.currency)}`} />
+              <div className="px-4 pb-4 space-y-1">
+                {payments.map((p) => (
+                  <div key={p.id} className="group flex items-center gap-3 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover">
+                    <span className="text-muted">{fmtDate(p.date)}</span>
+                    <span className="flex-1" />
+                    <Money value={Number(p.doc_amount ?? p.amount)} currency={doc.currency} />
+                    <button className="opacity-0 group-hover:opacity-100 text-faint hover:text-danger" aria-label="Eliminar cobro" onClick={() => mm.remove(p.id)}>
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+                {pay.state !== 'paid' && (
+                  <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={() => setPayOpen(true)}>
+                    Registrar cobro
+                  </Button>
+                )}
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <PaymentModal open={payOpen} onOpenChange={setPayOpen} direction="in" docId={doc.id} pending={pay.pending} currency={doc.currency} rate={doc.exchange_rate} concept={`Cobro ${doc.code ?? ''} ${contact?.name ?? ''}`.trim()} />
+    </div>
+  )
+}
+
+function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <div className={`flex justify-between gap-3 ${muted ? 'text-faint' : ''}`}>
+      <span className={muted ? '' : 'text-muted'}>{label}</span>
+      <span className="amount">{value}</span>
+    </div>
+  )
+}

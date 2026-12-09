@@ -1,0 +1,74 @@
+/* scorentia. — tokens de diseño (Design System v1.0)
+   Centralizados aquí: no repetir valores hexadecimales en las vistas. */
+:root,
+[data-theme="dark"] {
+  --canvas: #11131b;
+  --panel: #191c27;
+  --raised: #222634;
+  --hover: #252a39;
+  --border: #343949;
+  --border-soft: #2a2e3d;
+  --text: #f6f5f1;
+  --muted: #b5bac7;
+  --faint: #8a90a0;
+  --accent: #bfa67a;
+  --accent-soft: rgba(191, 166, 122, 0.16);
+  --on-accent: #11131b;
+  --success: #83c8aa;
+  --success-soft: rgba(131, 200, 170, 0.13);
+  --warning: #eac082;
+  --warning-soft: rgba(234, 192, 130, 0.13);
+  --danger: #f09a9a;
+  --danger-soft: rgba(240, 154, 154, 0.13);
+  --info: #a6bdf6;
+  --info-soft: rgba(166, 189, 246, 0.13);
+  /* Series de gráficos (validadas: banda de luminosidad, croma, daltonismo y contraste) */
+  --chart-1: #bf9145;
+  --chart-2: #7896e0;
+  --overlay: rgba(6, 7, 11, 0.62);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --date-icon-filter: invert(1);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B5BAC7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  --font-ui: "Inter Variable", Inter, system-ui, -apple-system, "SF Pro Text", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --sidebar: 240px;
+  --header: 56px;
+  --motion-fast: 150ms;
+}
+
+[data-theme="light"] {
+  --canvas: #f7f8fa;
+  --panel: #ffffff;
+  --raised: #eef1f5;
+  --hover: #f1f3f7;
+  --border: #d6dae2;
+  --border-soft: #e4e7ed;
+  --text: #171923;
+  --muted: #525969;
+  --faint: #6b7282;
+  --accent: #785b2d;
+  --accent-soft: rgba(120, 91, 45, 0.12);
+  --on-accent: #ffffff;
+  --success: #176447;
+  --success-soft: rgba(23, 100, 71, 0.1);
+  --warning: #865600;
+  --warning-soft: rgba(134, 86, 0, 0.1);
+  --danger: #a32735;
+  --danger-soft: rgba(163, 39, 53, 0.09);
+  --info: #3455a2;
+  --info-soft: rgba(52, 85, 162, 0.1);
+  --chart-1: #a8792c;
+  --chart-2: #4a6cc2;
+  --overlay: rgba(23, 25, 35, 0.32);
+  --shadow: 0 12px 40px rgba(23, 25, 35, 0.14);
+  --date-icon-filter: none;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525969' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}

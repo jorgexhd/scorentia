@@ -1,0 +1,747 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
+import { AlertCircle, CalendarClock, Check, CircleDollarSign, Copy, Info as InfoIcon } from 'lucide-react'
+import { useMutations, useRows } from '@/hooks/useData'
+import { useFinance } from '@/hooks/useDomain'
+import { useSettings } from '@/hooks/useSettings'
+import { countryName, flag } from '@/lib/countries'
+import { cn, daysUntil, fmtDate, fmtShort, money, num, round2, todayISO } from '@/lib/format'
+import {
+  annualEstimate,
+  model130,
+  model303,
+  model347,
+  model349,
+  model390,
+  noWithholdingReserve,
+  quarterRange,
+  taxDeadlines,
+  withholdingModel,
+  expenseTotals,
+  type Quarter,
+} from '@/lib/tax'
+import type { Filing } from '@/lib/types'
+import { AmountInput, Badge, Button, Card, CardHeader, EmptyState, Input, PageHeader, PageSkeleton, Segmented, Select, Stat, Table, Tabs } from '@/components/ui'
+import { Modal, useConfirm } from '@/components/ui/overlay'
+
+type Tab = 'summary' | '303' | '130' | 'ret' | '349' | '347' | '390' | 'renta' | 'calendar'
+
+/** Trimestre por defecto: el anterior mientras esté abierto su plazo; si no, el actual. */
+function defaultPeriod(today: string): { year: number; q: Quarter } {
+  const y = Number(today.slice(0, 4))
+  const m = Number(today.slice(5, 7))
+  const d = Number(today.slice(8, 10))
+  if (m === 1 && d <= 30) return { year: y - 1, q: 4 }
+  if ([4, 7, 10].includes(m) && d <= 20) return { year: y, q: ((m - 1) / 3) as Quarter }
+  return { year: y, q: Math.ceil(m / 3) as Quarter }
+}
+
+function copy(v: number) {
+  navigator.clipboard?.writeText(num(v)).then(
+    () => toast.success(`Copiado: ${num(v)}`),
+    () => toast.error('No se pudo copiar'),
+  )
+}
+
+function Casilla({ n, label, value, strong, muted, hint }: { n?: string; label: ReactNode; value: number | string; strong?: boolean; muted?: boolean; hint?: ReactNode }) {
+  const isNum = typeof value === 'number'
+  return (
+    <div className={cn('group flex items-center gap-3 border-b border-border-soft px-4 py-2.5 last:border-b-0', strong && 'bg-raised/60')}>
+      <span className={cn('mono inline-flex h-6 min-w-9 items-center justify-center rounded-[6px] border border-border-soft px-1.5 text-[11px] text-faint', !n && 'invisible')}>{n ?? '00'}</span>
+      <div className="min-w-0 flex-1">
+        <div className={cn('text-[13px]', strong ? 'font-semibold' : muted ? 'text-muted' : '')}>{label}</div>
+        {hint && <div className="text-[11px] text-faint">{hint}</div>}
+      </div>
+      <span className={cn('amount text-[13px]', strong && 'text-[14px] font-semibold', isNum && (value as number) < 0 && 'text-success')}>{isNum ? num(value as number) : value}</span>
+      {isNum ? (
+        <button onClick={() => copy(value as number)} className="text-faint opacity-0 transition-opacity hover:text-text group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Copiar ${typeof label === 'string' ? label : 'importe'}`}>
+          <Copy className="size-3.5" />
+        </button>
+      ) : (
+        <span className="w-3.5" />
+      )}
+    </div>
+  )
+}
+
+function Section({ title, children, subtitle, action }: { title: string; subtitle?: ReactNode; children: ReactNode; action?: ReactNode }) {
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader title={title} subtitle={subtitle} action={action} />
+      <div className="border-t border-border-soft">{children}</div>
+    </Card>
+  )
+}
+
+function Note({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'warning' }) {
+  return (
+    <div className={cn('flex gap-2.5 rounded-card px-4 py-3 text-[12px] leading-relaxed', tone === 'warning' ? 'bg-warning-soft' : 'bg-raised')}>
+      {tone === 'warning' ? <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" /> : <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted" />}
+      <div className="text-muted [&_strong]:text-text">{children}</div>
+    </div>
+  )
+}
+
+export default function Taxes() {
+  const nav = useNavigate()
+  const today = todayISO()
+  const { ctx, loading } = useFinance()
+  const { settings, save } = useSettings()
+  const { rows: accounts } = useRows('accounts')
+  const mm = useMutations('movements')
+  const confirm = useConfirm()
+  const [{ year, q }, setPeriod] = useState(() => defaultPeriod(today))
+  const [tab, setTab] = useState<Tab>('summary')
+  const [filingFor, setFilingFor] = useState<{ key: string; label: string; amount: number } | null>(null)
+
+  const data = useMemo(() => {
+    const range = quarterRange(year, q)
+    return {
+      range,
+      m303: model303(ctx, year, q),
+      m130: model130(ctx, year, q),
+      m111: withholdingModel(ctx, year, q, '111'),
+      m115: withholdingModel(ctx, year, q, '115'),
+      m349: model349(ctx, year, q),
+      m347: model347(ctx, year),
+      m390: model390(ctx, year),
+      renta: annualEstimate(ctx, year),
+      reserve: noWithholdingReserve(ctx, range),
+      reserveYear: noWithholdingReserve(ctx, [`${year}-01-01`, `${year}-12-31`]),
+    }
+  }, [ctx, year, q])
+
+  if (loading) return <PageSkeleton />
+
+  const filings = settings.filings
+  const fkey = (model: string, quarter = true) => (quarter ? `${model}-${year}-${q}` : `${model}-${year}`)
+  const period = `${q}T ${year}`
+  const deadline = taxDeadlines(year).find((d) => d.q === q)!
+  const days = daysUntil(deadline.date) ?? 0
+  const { m303, m130, m111, m115, m349, m347, m390, renta, reserve } = data
+  const pay303 = Math.max(0, m303.resultadoFinal)
+  const totalQuarter = round2(pay303 + m130.aIngresar + m111.retenciones + m115.retenciones)
+
+  const markFiled = (key: string, label: string, amount: number) => setFilingFor({ key, label, amount })
+  const unmark = async (key: string) => {
+    const f = filings[key]
+    if (!f) return
+    if (!(await confirm({ title: '¿Marcar como pendiente?', description: f.movement_id ? 'También se eliminará el pago registrado en tesorería.' : undefined, confirmLabel: 'Marcar pendiente' }))) return
+    if (f.movement_id) await mm.remove(f.movement_id).catch(() => undefined)
+    const next = { ...filings }
+    delete next[key]
+    await save({ filings: next })
+  }
+
+  const FilingStatus = ({ k, label, amount }: { k: string; label: string; amount: number }) => {
+    const f = filings[k]
+    return f ? (
+      <button onClick={() => unmark(k)} className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success" title="Pulsa para desmarcar">
+        <Check className="size-3.5" /> Presentado {fmtShort(f.filed_at)}
+      </button>
+    ) : (
+      <Button size="sm" onClick={() => markFiled(k, label, amount)}>
+        Marcar presentado
+      </Button>
+    )
+  }
+
+  const years = Array.from(new Set([Number(today.slice(0, 4)), ...ctx.docs.map((d) => Number(d.issue_date.slice(0, 4))), ...ctx.expenses.map((e) => Number(e.date.slice(0, 4)))]))
+    .filter(Boolean)
+    .sort((a, b) => b - a)
+  if (!years.includes(year)) years.unshift(year)
+
+  const annual = ['347', '390', 'renta', 'calendar'].includes(tab)
+
+  return (
+    <div>
+      <PageHeader
+        title="Impuestos"
+        subtitle="Modelos trimestrales y anuales calculados a partir de tus facturas y gastos"
+        actions={
+          <div className="flex items-center gap-2">
+            <Select value={String(year)} onChange={(e) => setPeriod({ year: Number(e.target.value), q })} options={years.map((y) => ({ value: String(y), label: String(y) }))} className="w-24" aria-label="Año" />
+            {!annual && (
+              <Segmented
+                value={String(q) as '1' | '2' | '3' | '4'}
+                onChange={(v) => setPeriod({ year, q: Number(v) as Quarter })}
+                options={[
+                  { value: '1', label: '1T' },
+                  { value: '2', label: '2T' },
+                  { value: '3', label: '3T' },
+                  { value: '4', label: '4T' },
+                ]}
+              />
+            )}
+          </div>
+        }
+      />
+
+      <Tabs
+        className="mb-5"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: 'summary', label: 'Resumen' },
+          { value: '303', label: '303 · IVA' },
+          { value: '130', label: '130 · IRPF' },
+          { value: 'ret', label: '111 / 115' },
+          { value: '349', label: '349' },
+          { value: '347', label: '347' },
+          { value: '390', label: '390' },
+          { value: 'renta', label: 'Renta' },
+          { value: 'calendar', label: 'Calendario' },
+        ]}
+      />
+
+      {tab === 'summary' && (
+        <div className="space-y-5">
+          <Card className="flex flex-wrap items-center gap-4 p-5">
+            <span className="inline-flex size-10 items-center justify-center rounded-full bg-accent-soft text-accent">
+              <CalendarClock className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="eyebrow">Presentación {period}</div>
+              <div className="mt-0.5 text-[16px] font-semibold">
+                Hasta el {fmtDate(deadline.date, "d 'de' MMMM yyyy")}{' '}
+                <span className={cn('text-[13px] font-normal', days < 0 ? 'text-faint' : days <= 10 ? 'text-warning' : 'text-muted')}>
+                  {days < 0 ? '· plazo cerrado' : days === 0 ? '· ¡hoy!' : `· quedan ${days} días`}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[12px] text-faint">Modelos {deadline.models.filter((m) => !['390', '190', '180'].includes(m)).join(', ')} · Si domicilias el pago, el plazo termina 5 días antes.</div>
+            </div>
+            <div className="text-right">
+              <div className="eyebrow">Total estimado a pagar</div>
+              <div className="amount text-[26px] font-semibold">{money(totalQuarter)}</div>
+            </div>
+          </Card>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <ModelCard
+              model="303"
+              title="IVA"
+              amount={m303.resultadoFinal}
+              note={m303.resultadoFinal < 0 ? (q === 4 ? 'A devolver o compensar' : 'A compensar en el siguiente trimestre') : `Devengado ${money(m303.totalDevengado)} − deducible ${money(m303.totalDeducible)}`}
+              filed={!!filings[fkey('303')]}
+              onClick={() => setTab('303')}
+            />
+            <ModelCard model="130" title="Pago fraccionado IRPF" amount={m130.aIngresar} note={`${settings.taxes.model130_rate} % de ${money(m130.rendimiento)} acumulados − pagos y retenciones`} filed={!!filings[fkey('130')]} onClick={() => setTab('130')} />
+            <ModelCard model="111" title="Retenciones a profesionales" amount={m111.retenciones} note={m111.perceptores ? `${m111.perceptores} perceptores` : 'Sin retenciones practicadas'} filed={!!filings[fkey('111')]} onClick={() => setTab('ret')} optional={!m111.retenciones} />
+            <ModelCard model="115" title="Retenciones de alquiler" amount={m115.retenciones} note={m115.perceptores ? `${m115.perceptores} arrendadores` : 'Sin alquileres con retención'} filed={!!filings[fkey('115')]} onClick={() => setTab('ret')} optional={!m115.retenciones} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+            <Card className="lg:col-span-3">
+              <CardHeader
+                title={`Ingresos sin retención · reserva del ${settings.taxes.foreign_reserve_rate} %`}
+                subtitle="Clientes de EE. UU. y otros extranjeros no retienen IRPF: ese impuesto lo adelantas tú en el modelo 130."
+              />
+              <div className="grid grid-cols-3 gap-4 px-4 pb-4">
+                <Stat label={`Base ${period}`} value={money(reserve.base)} className="!p-0 !border-0 !shadow-none" />
+                <Stat label="A reservar" value={money(reserve.reserve)} tone="warning" className="!p-0 !border-0 !shadow-none" />
+                <Stat label={`Reserva ${year}`} value={money(data.reserveYear.reserve)} className="!p-0 !border-0 !shadow-none" />
+              </div>
+              {reserve.rows.length > 0 ? (
+                <div className="border-t border-border-soft">
+                  <Table compact>
+                    <tbody>
+                      {[...reserve.rows]
+                        .sort((a, b) => b.baseEur - a.baseEur)
+                        .slice(0, 6)
+                        .map((r) => (
+                          <tr key={r.doc.id} className="cursor-pointer" onClick={() => nav(r.doc.doc_type === 'royalty' ? `/ingresos?ver=${r.doc.id}` : `/ventas/${r.doc.id}`)}>
+                            <td className="mono text-[12px] text-muted">{r.doc.code ?? '—'}</td>
+                            <td className="truncate">
+                              {flag(r.contact?.country)} {r.contact?.name ?? 'Sin cliente'}
+                            </td>
+                            <td className="num text-muted">{money(r.baseEur)}</td>
+                            <td className="num font-medium text-warning">{money(r.reserve)}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </Table>
+                </div>
+              ) : (
+                <p className="px-4 pb-4 text-[13px] text-faint">No hay ingresos sin retención en este trimestre.</p>
+              )}
+            </Card>
+            <Card className="lg:col-span-2">
+              <CardHeader title="De dónde sale el 130" />
+              <div className="space-y-3 px-4 pb-4 text-[13px]">
+                <Row label="Ingresos con retención (15 %/7 %)" value={money(m130.detalle.ingresosConRetencion)} />
+                <Row label="Ingresos sin retención" value={money(m130.detalle.ingresosSinRetencion)} />
+                <Row label="Gastos deducibles + amortización" value={`− ${money(m130.gastos)}`} />
+                <Row label="Rendimiento neto acumulado" value={money(m130.rendimiento)} strong />
+                <Row label={`${settings.taxes.model130_rate} % del rendimiento`} value={money(m130.cuota)} />
+                <Row label="Retenciones ya practicadas" value={`− ${money(m130.retenciones)}`} />
+                <Row label="Pagos de trimestres anteriores" value={`− ${money(m130.anteriores)}`} />
+                <Row label="A ingresar este trimestre" value={money(m130.aIngresar)} strong />
+                <p className="text-[12px] leading-relaxed text-faint">
+                  Lo que te retienen los clientes españoles ya cuenta como pago adelantado. Por eso, cuanto más factures fuera, más pagas en el 130.
+                </p>
+              </div>
+            </Card>
+          </div>
+
+          <Note>
+            Cálculos orientativos en régimen de estimación directa simplificada, con criterio de devengo (fecha de factura). Revisa siempre los importes antes de presentar en la sede de la AEAT o con tu gestoría.
+          </Note>
+        </div>
+      )}
+
+      {tab === '303' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="space-y-5">
+            <Section title="IVA devengado" subtitle={`Modelo 303 · ${period}`} action={<FilingStatus k={fkey('303')} label={`Modelo 303 ${period}`} amount={pay303} />}>
+              {[4, 10, 21].map((rate, i) => {
+                const d = m303.devengado.find((x) => x.rate === rate)
+                return (
+                  <div key={rate}>
+                    <Casilla n={String(i * 3 + 1).padStart(2, '0')} label={`Base imponible al ${rate} %`} value={d?.base ?? 0} muted={!d} />
+                    <Casilla n={String(i * 3 + 3).padStart(2, '0')} label={`Cuota al ${rate} %`} value={d?.vat ?? 0} muted={!d} />
+                  </div>
+                )
+              })}
+              {m303.devengado
+                .filter((x) => ![4, 10, 21].includes(x.rate))
+                .map((d) => (
+                  <Casilla key={d.rate} label={`Base y cuota al ${d.rate} % (otro tipo)`} value={d.vat} hint={`Base ${num(d.base)}`} />
+                ))}
+              <Casilla n="10" label="Adquisiciones intracomunitarias · base" value={m303.intraAdq.base} hint="Compras a proveedores UE (inversión del sujeto pasivo)" />
+              <Casilla n="11" label="Adquisiciones intracomunitarias · cuota" value={m303.intraAdq.vat} />
+              <Casilla n="12" label="Otras operaciones con ISP · base" value={m303.ispOther.base} hint="Servicios de fuera de la UE (p. ej. software de EE. UU.)" />
+              <Casilla n="13" label="Otras operaciones con ISP · cuota" value={m303.ispOther.vat} />
+              <Casilla n="27" label="Total cuota devengada" value={m303.totalDevengado} strong />
+            </Section>
+            <Section title="Información adicional">
+              <Casilla n="59" label="Entregas intracomunitarias de bienes y servicios" value={m303.entregasUE} hint="Clientes de la UE con NIF-IVA" />
+              <Casilla n="120" label="Operaciones no sujetas por reglas de localización" value={m303.noSujetas} hint="Clientes fuera de la UE (EE. UU., Reino Unido…)" />
+              {m303.exentas > 0 && <Casilla label="Operaciones exentas" value={m303.exentas} />}
+            </Section>
+          </div>
+          <div className="space-y-5">
+            <Section title="IVA deducible">
+              <Casilla n="28" label="Operaciones interiores corrientes · base" value={m303.interiorCorriente.base} />
+              <Casilla n="29" label="Operaciones interiores corrientes · cuota" value={m303.interiorCorriente.vat} />
+              <Casilla n="30" label="Bienes de inversión interiores · base" value={m303.interiorInversion.base} />
+              <Casilla n="31" label="Bienes de inversión interiores · cuota" value={m303.interiorInversion.vat} />
+              <Casilla n="36" label="Adquisiciones intracomunitarias corrientes · base" value={m303.intraCorriente.base} />
+              <Casilla n="37" label="Adquisiciones intracomunitarias corrientes · cuota" value={m303.intraCorriente.vat} />
+              <Casilla n="38" label="Adquisiciones intracomunitarias inversión · base" value={m303.intraInversion.base} />
+              <Casilla n="39" label="Adquisiciones intracomunitarias inversión · cuota" value={m303.intraInversion.vat} />
+              <Casilla n="45" label="Total a deducir" value={m303.totalDeducible} strong />
+            </Section>
+            <Section title="Resultado">
+              <Casilla n="46" label="Resultado régimen general (27 − 45)" value={m303.resultado} />
+              <Casilla n="78" label="Cuotas a compensar de periodos anteriores aplicadas" value={m303.compensadoAnterior} />
+              <Casilla n="87" label="Cuotas pendientes de compensar en periodos posteriores" value={m303.pendienteCompensar} muted />
+              <Casilla n="71" label={m303.resultadoFinal < 0 ? (q === 4 ? 'Resultado · a devolver o compensar' : 'Resultado · a compensar') : 'Resultado · a ingresar'} value={m303.resultadoFinal} strong />
+            </Section>
+            <Note>
+              Las compensaciones solo se arrastran dentro del mismo año. Si el 4T sale negativo, puedes pedir la devolución o compensarlo en el 1T del año siguiente (añádelo a mano en la casilla 78).
+            </Note>
+          </div>
+        </div>
+      )}
+
+      {tab === '130' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Section title="Actividades económicas en estimación directa" subtitle={`Modelo 130 · ${period} · importes acumulados desde el 1 de enero`} action={<FilingStatus k={fkey('130')} label={`Modelo 130 ${period}`} amount={m130.aIngresar} />}>
+            <Casilla n="01" label="Ingresos computables" value={m130.ingresos} />
+            <Casilla n="02" label="Gastos fiscalmente deducibles" value={m130.gastos} hint={`Gastos ${num(m130.detalle.gastosReales)} · amortización ${num(m130.detalle.amortizaciones)} · difícil justificación ${num(m130.detalle.dificilJustificacion)}`} />
+            <Casilla n="03" label="Rendimiento neto (01 − 02)" value={m130.rendimiento} />
+            <Casilla n="04" label={`${settings.taxes.model130_rate} % del importe de la casilla 03`} value={m130.cuota} />
+            <Casilla n="05" label="Pagos fraccionados de trimestres anteriores" value={m130.anteriores} />
+            <Casilla n="06" label="Retenciones e ingresos a cuenta" value={m130.retenciones} />
+            <Casilla n="07" label="Pago fraccionado previo (04 − 05 − 06)" value={m130.resultado07} strong />
+            {settings.taxes.art110_deduction && <Casilla n="13" label="Deducción art. 110.3.c) del Reglamento" value={m130.deduccion110} />}
+            <Casilla n="19" label={m130.aIngresar > 0 ? 'Resultado a ingresar' : 'Resultado (cero o negativo)'} value={m130.aIngresar} strong />
+          </Section>
+          <div className="space-y-5">
+            <Card>
+              <CardHeader title="¿Por qué pago tanto en el 130 si trabajo para EE. UU.?" />
+              <div className="space-y-3 px-4 pb-4 text-[13px] leading-relaxed text-muted">
+                <p>
+                  Tus clientes españoles te retienen el <strong className="text-text">{settings.taxes.irpf_retention} %</strong> en cada factura y lo ingresan por ti. En el 130 ese importe se resta (casilla 06).
+                </p>
+                <p>
+                  Los clientes de fuera no retienen nada, así que todo el <strong className="text-text">{settings.taxes.model130_rate} %</strong> de ese rendimiento lo pagas tú al presentar el trimestre. Este año llevas{' '}
+                  <strong className="text-text">{money(m130.detalle.ingresosSinRetencion)}</strong> facturados sin retención.
+                </p>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="rounded-card bg-raised p-3">
+                    <div className="eyebrow">Con retención</div>
+                    <div className="amount mt-1 text-[18px] font-semibold text-text">{money(m130.detalle.ingresosConRetencion)}</div>
+                  </div>
+                  <div className="rounded-card bg-warning-soft p-3">
+                    <div className="eyebrow">Sin retención</div>
+                    <div className="amount mt-1 text-[18px] font-semibold text-text">{money(m130.detalle.ingresosSinRetencion)}</div>
+                  </div>
+                </div>
+              </div>
+            </Card>
+            <Note>
+              {settings.taxes.hard_to_justify
+                ? `Incluye el ${settings.taxes.hard_to_justify_rate} % de gastos de difícil justificación (máx. ${money(settings.taxes.hard_to_justify_cap, 'EUR', { decimals: 0 })}/año). `
+                : ''}
+              No estás obligado a presentar el 130 si en el año anterior al menos el 70 % de tus ingresos tuvo retención. Puedes ajustar todo esto en Ajustes → Impuestos.
+            </Note>
+          </div>
+        </div>
+      )}
+
+      {tab === 'ret' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {([
+            ['111', 'Retenciones a profesionales', m111, 'Colaboradores (músicos, mezcla, mastering…) que te facturan con IRPF.'],
+            ['115', 'Retenciones por alquiler', m115, 'Alquiler de estudio o local con retención del 19 %.'],
+          ] as const).map(([model, title, m, hint]) => (
+            <Section key={model} title={`${model} · ${title}`} subtitle={hint} action={<FilingStatus k={fkey(model)} label={`Modelo ${model} ${period}`} amount={m.retenciones} />}>
+              <Casilla n={model === '111' ? '07' : '01'} label="Nº de perceptores" value={String(m.perceptores)} />
+              <Casilla n={model === '111' ? '08' : '02'} label="Base de las retenciones" value={m.base} />
+              <Casilla n={model === '111' ? '09' : '03'} label="Retenciones practicadas" value={m.retenciones} strong />
+              {m.list.length > 0 ? (
+                <Table compact>
+                  <tbody>
+                    {m.list.map((e) => {
+                      const t = expenseTotals(e)
+                      return (
+                        <tr key={e.id} className="cursor-pointer" onClick={() => nav(`/gastos?ver=${e.id}`)}>
+                          <td className="text-muted">{fmtShort(e.date)}</td>
+                          <td className="max-w-56 truncate">{ctx.contacts.find((c) => c.id === e.contact_id)?.name ?? e.concept}</td>
+                          <td className="num text-muted">{money(t.baseEur)}</td>
+                          <td className="num">{money(t.irpfEur)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </Table>
+              ) : (
+                <p className="px-4 py-3 text-[12px] text-faint">Sin operaciones: no hace falta presentarlo si nunca has practicado retenciones.</p>
+              )}
+            </Section>
+          ))}
+        </div>
+      )}
+
+      {tab === '349' && (
+        <Section title="Declaración recapitulativa de operaciones intracomunitarias" subtitle={`Modelo 349 · ${period} · S = servicios prestados, I = servicios adquiridos`} action={m349.length ? <FilingStatus k={fkey('349')} label={`Modelo 349 ${period}`} amount={0} /> : undefined}>
+          {m349.length ? (
+            <Table>
+              <thead>
+                <tr>
+                  <th>NIF-IVA</th>
+                  <th>Operador</th>
+                  <th>País</th>
+                  <th>Clave</th>
+                  <th className="num">Base imponible</th>
+                </tr>
+              </thead>
+              <tbody>
+                {m349.map((r, i) => (
+                  <tr key={i}>
+                    <td className="mono text-[12px]">{r.contact?.vat_number || <span className="text-danger">Falta NIF-IVA</span>}</td>
+                    <td>{r.contact?.legal_name || r.contact?.name || '—'}</td>
+                    <td className="text-muted">
+                      {flag(r.contact?.country)} {countryName(r.contact?.country)}
+                    </td>
+                    <td>
+                      <Badge tone={r.key === 'S' ? 'success' : 'info'} dot={false}>
+                        {r.key}
+                      </Badge>
+                    </td>
+                    <td className="num font-medium">{money(r.base)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <EmptyState title="Sin operaciones intracomunitarias" description="Si este trimestre no has facturado ni comprado servicios a empresas de la UE, no tienes que presentarlo." />
+          )}
+        </Section>
+      )}
+
+      {tab === '347' && (
+        <Section title="Declaración anual de operaciones con terceras personas" subtitle={`Modelo 347 · ${year} · Clientes y proveedores españoles con más de 3.005,06 € (IVA incluido) sin retención`} action={m347.length ? <FilingStatus k={fkey('347', false)} label={`Modelo 347 ${year}`} amount={0} /> : undefined}>
+          {m347.length ? (
+            <Table>
+              <thead>
+                <tr>
+                  <th>NIF</th>
+                  <th>Nombre</th>
+                  <th>Clave</th>
+                  <th className="num">1T</th>
+                  <th className="num">2T</th>
+                  <th className="num">3T</th>
+                  <th className="num">4T</th>
+                  <th className="num">Total anual</th>
+                </tr>
+              </thead>
+              <tbody>
+                {m347.map((r) => (
+                  <tr key={`${r.key}-${r.contact.id}`} className="cursor-pointer" onClick={() => nav(`/contactos/${r.contact.id}`)}>
+                    <td className="mono text-[12px]">{r.contact.tax_id || <span className="text-danger">Falta NIF</span>}</td>
+                    <td>{r.contact.legal_name || r.contact.name}</td>
+                    <td>
+                      <Badge tone={r.key === 'B' ? 'success' : 'neutral'} dot={false}>
+                        {r.key === 'B' ? 'B · ventas' : 'A · compras'}
+                      </Badge>
+                    </td>
+                    {r.quarters.map((v, i) => (
+                      <td key={i} className="num text-muted">
+                        {v ? num(v) : '—'}
+                      </td>
+                    ))}
+                    <td className="num font-medium">{money(r.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <EmptyState title="Nada que declarar" description="Ningún cliente o proveedor español supera los 3.005,06 € anuales en operaciones sin retención." />
+          )}
+        </Section>
+      )}
+
+      {tab === '390' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Section title="Resumen anual de IVA" subtitle={`Modelo 390 · ${year}`} action={<FilingStatus k={fkey('390', false)} label={`Modelo 390 ${year}`} amount={0} />}>
+            {m390.devengado.map((d) => (
+              <Casilla key={d.rate} label={`Régimen general al ${d.rate} %`} value={d.vat} hint={`Base ${num(d.base)}`} />
+            ))}
+            <Casilla label="Total cuotas devengadas" value={m390.totalDevengado} strong />
+            <Casilla label="Total cuotas deducibles" value={m390.totalDeducible} strong />
+            <Casilla label="Resultado del ejercicio (suma de trimestres)" value={m390.resultado} strong />
+            <Casilla n="103" label="Entregas intracomunitarias" value={m390.entregasUE} />
+            <Casilla label="Operaciones no sujetas por localización" value={m390.noSujetas} />
+            <Casilla n="108" label="Volumen total de operaciones" value={m390.volumen} strong />
+          </Section>
+          <Card className="overflow-hidden">
+            <CardHeader title="Resultado por trimestre" />
+            <Table>
+              <thead>
+                <tr>
+                  <th>Trimestre</th>
+                  <th className="num">Devengado</th>
+                  <th className="num">Deducible</th>
+                  <th className="num">Resultado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {m390.quarters.map((m, i) => (
+                  <tr key={i}>
+                    <td>{i + 1}T</td>
+                    <td className="num">{money(m.totalDevengado)}</td>
+                    <td className="num">{money(m.totalDeducible)}</td>
+                    <td className={cn('num font-medium', m.resultado < 0 && 'text-success')}>{money(m.resultado)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </Card>
+        </div>
+      )}
+
+      {tab === 'renta' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Section title={`Estimación de la renta ${year}`} subtitle="Rendimientos de actividades económicas · modelo 100">
+            <Casilla label="Ingresos íntegros" value={renta.ingresos} />
+            <Casilla label="Gastos deducibles y amortizaciones" value={renta.gastos} />
+            <Casilla label="Provisión gastos de difícil justificación" value={renta.dificilJustificacion} />
+            <Casilla label="Rendimiento neto" value={renta.rendimiento} strong />
+            <Casilla label="Cuota íntegra estimada" value={renta.cuota} hint={`Escala general aproximada, descontando el mínimo personal (5.550 €) · tipo medio ${num(renta.tipoMedio)} %`} />
+            {renta.dobleImposicion > 0 && <Casilla label="Deducción por doble imposición internacional" value={renta.dobleImposicion} hint="Impuestos retenidos en el extranjero" />}
+            <Casilla label="Retenciones de clientes" value={renta.retenciones} />
+            <Casilla label="Pagos fraccionados (130)" value={renta.pagos} />
+            <Casilla label={renta.resultado >= 0 ? 'Resultado estimado · a pagar' : 'Resultado estimado · a devolver'} value={renta.resultado} strong />
+          </Section>
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3">
+              <Stat label="Tipo medio estimado" value={`${num(renta.tipoMedio, 1)} %`} />
+              <Stat label={renta.resultado >= 0 ? 'A pagar en junio' : 'A devolver'} value={money(Math.abs(renta.resultado))} tone={renta.resultado >= 0 ? 'warning' : 'success'} />
+            </div>
+            <Note tone="warning">
+              Estimación muy orientativa: no incluye otras rentas (trabajo, alquileres, capital), reducciones, mínimos familiares, deducciones autonómicas ni aportaciones a planes de pensiones. Cada comunidad autónoma tiene su propia escala{settings.taxes.region_note ? ` (${settings.taxes.region_note})` : ''}.
+            </Note>
+          </div>
+        </div>
+      )}
+
+      {tab === 'calendar' && (
+        <Card className="overflow-hidden">
+          <CardHeader title={`Calendario fiscal ${year}`} subtitle="Plazos para autónomos en estimación directa" />
+          <Table>
+            <thead>
+              <tr>
+                <th>Plazo</th>
+                <th>Periodo</th>
+                <th>Modelos</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {taxDeadlines(year).map((d) => {
+                const keys = d.q ? ['303', '130'].map((m) => `${m}-${d.year}-${d.q}`) : d.models.includes('347') ? [`347-${d.year}`] : []
+                const done = keys.length > 0 && keys.every((k) => filings[k])
+                const left = daysUntil(d.date) ?? 0
+                return (
+                  <tr key={d.date + d.title} className={cn(d.q && 'cursor-pointer')} onClick={() => d.q && (setPeriod({ year: d.year, q: d.q }), setTab('summary'))}>
+                    <td className="whitespace-nowrap">
+                      <div className="font-medium">{fmtDate(d.date, "d 'de' MMMM")}</div>
+                      <div className="text-[12px] text-faint">desde el {fmtShort(d.start)}</div>
+                    </td>
+                    <td>
+                      {d.title} <span className="text-faint">· {d.period}</span>
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap gap-1">
+                        {d.models.map((m) => (
+                          <span key={m} className="mono rounded-[6px] border border-border-soft px-1.5 py-0.5 text-[11px] text-muted">
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      {done ? (
+                        <Badge tone="success">Presentado</Badge>
+                      ) : left < 0 ? (
+                        <Badge tone={keys.length ? 'danger' : 'neutral'}>{keys.length ? 'Sin marcar' : 'Cerrado'}</Badge>
+                      ) : today >= d.start ? (
+                        <Badge tone="warning">En plazo · {left} días</Badge>
+                      ) : (
+                        <Badge>Faltan {left} días</Badge>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+
+      <FilingModal
+        filing={filingFor}
+        accounts={accounts.filter((a) => !a.archived)}
+        onClose={() => setFilingFor(null)}
+        onSave={async ({ date, amount, accountId }) => {
+          if (!filingFor) return
+          let movement_id: string | null = null
+          if (accountId && amount > 0) {
+            const mv = await mm.create({ account_id: accountId, date, amount: -Math.abs(amount), concept: filingFor.label, kind: 'tax', invoice_id: null, expense_id: null, transfer_id: null, doc_amount: null, notes: null })
+            movement_id = mv.id
+          }
+          const f: Filing = { filed_at: date, amount, movement_id }
+          await save((s) => ({ filings: { ...s.filings, [filingFor.key]: f } }))
+          toast.success(`${filingFor.label} marcado como presentado`)
+        }}
+      />
+    </div>
+  )
+}
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={cn('flex items-baseline justify-between gap-3', strong && 'border-t border-border-soft pt-2 font-semibold')}>
+      <span className={strong ? '' : 'text-muted'}>{label}</span>
+      <span className="amount">{value}</span>
+    </div>
+  )
+}
+
+function ModelCard({ model, title, amount, note, filed, onClick, optional }: { model: string; title: string; amount: number; note: string; filed: boolean; onClick: () => void; optional?: boolean }) {
+  return (
+    <button onClick={onClick} className={cn('card p-4 text-left transition-colors hover:border-border', optional && 'opacity-70')}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="mono rounded-[6px] bg-raised px-2 py-0.5 text-[12px] font-medium">{model}</span>
+        {filed ? (
+          <Badge tone="success">Presentado</Badge>
+        ) : optional ? (
+          <span className="text-[11px] text-faint">Si aplica</span>
+        ) : (
+          <Badge tone="warning">Pendiente</Badge>
+        )}
+      </div>
+      <div className="mt-3 text-[12px] text-muted">{title}</div>
+      <div className={cn('amount mt-0.5 text-[22px] font-semibold', amount < 0 && 'text-success')}>{money(amount)}</div>
+      <div className="mt-1 line-clamp-2 text-[11px] text-faint">{note}</div>
+    </button>
+  )
+}
+
+function FilingModal({
+  filing,
+  accounts,
+  onClose,
+  onSave,
+}: {
+  filing: { key: string; label: string; amount: number } | null
+  accounts: { id: string; name: string }[]
+  onClose: () => void
+  onSave: (v: { date: string; amount: number; accountId: string | null }) => Promise<void>
+}) {
+  const [date, setDate] = useState(todayISO())
+  const [amount, setAmount] = useState(0)
+  const [accountId, setAccountId] = useState('')
+  const [lastKey, setLastKey] = useState<string | null>(null)
+  if (filing && filing.key !== lastKey) {
+    setLastKey(filing.key)
+    setDate(todayISO())
+    setAmount(round2(Math.max(0, filing.amount)))
+    setAccountId(accounts[0]?.id ?? '')
+  }
+  return (
+    <Modal
+      open={!!filing}
+      onOpenChange={(o) => {
+        if (!o) {
+          onClose()
+          setLastKey(null)
+        }
+      }}
+      title={filing ? `Presentar ${filing.label}` : ''}
+      description="Guarda la fecha de presentación y, si hay pago, regístralo en tesorería para que tu saldo cuadre."
+      size="sm"
+      footer={
+        <>
+          <Button
+            onClick={() => {
+              onClose()
+              setLastKey(null)
+            }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="primary"
+            icon={<CircleDollarSign className="size-4" />}
+            onClick={async () => {
+              await onSave({ date, amount, accountId: accountId || null })
+              onClose()
+              setLastKey(null)
+            }}
+          >
+            Marcar presentado
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Input label="Fecha de presentación" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <AmountInput label="Importe pagado" value={amount} onChange={setAmount} currency="EUR" />
+        </div>
+        {amount > 0 && (
+          <Select
+            label="Pagado desde"
+            value={accountId}
+            onChange={(e) => setAccountId(e.target.value)}
+            options={[{ value: '', label: 'No registrar el pago' }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
+          />
+        )}
+      </div>
+    </Modal>
+  )
+}
