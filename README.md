@@ -76,7 +76,7 @@ La sección *Asesor IA* usa **Gemini** de Google con su capa gratuita. Sin la cl
 
 1. Entra en [Google AI Studio](https://aistudio.google.com/apikey) con tu cuenta de Google y pulsa **Create API key**. No hace falta tarjeta.
 2. En Vercel: **Settings → Environment Variables**, añade `GEMINI_API_KEY` con esa clave y vuelve a publicar (**Deployments → ⋯ → Redeploy**).
-3. Opcional: `GEMINI_MODEL` para fijar un modelo concreto (por ejemplo `gemini-2.5-flash`). Si no lo pones, la app elige sola el modelo *flash* disponible más reciente.
+3. Opcional: `GEMINI_MODEL` para fijar un modelo concreto (por ejemplo `gemini-flash-latest`, que siempre apunta al flash vigente). Si no lo pones, la app elige sola el modelo *flash* disponible más reciente.
 
 Qué se envía: un **resumen anónimo y agregado** (totales por trimestre y categoría, sin nombres de clientes, NIF, IBAN ni direcciones). Puedes ver exactamente qué se manda en *Asesor IA → Ver los datos que se envían*, también antes de activarlo. Ten en cuenta que en la capa gratuita Google puede usar lo que le envías para mejorar sus productos.
 

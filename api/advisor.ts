@@ -190,7 +190,7 @@ let modelCache: { at: number; models: string[] } | null = null
 async function candidateModels(key: string): Promise<string[]> {
   if (env('GEMINI_MODEL')) return [env('GEMINI_MODEL')]
   if (modelCache && Date.now() - modelCache.at < 12 * 3600_000) return modelCache.models
-  const fallback = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest']
+  const fallback = ['gemini-flash-latest', 'gemini-flash-lite-latest']
   try {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } })
     if (!r.ok) return fallback
