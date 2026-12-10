@@ -133,7 +133,7 @@ export function mergeSettings(data: Partial<SettingsData> | null | undefined): S
 /** Estados generales y plantillas iniciales (editables en Ajustes → Flujo de trabajo). */
 export function defaultWorkflowSeed(id: () => string) {
   const stages: Omit<Stage, 'user_id' | 'created_at' | 'updated_at'>[] = [
-    { id: id(), name: 'Por hacer', color: 'neutral', position: 0, is_done: false },
+    { id: id(), name: 'Por hacer', color: 'violet', position: 0, is_done: false },
     { id: id(), name: 'En producción', color: 'warning', position: 1, is_done: false },
     { id: id(), name: 'En revisión', color: 'info', position: 2, is_done: false },
     { id: id(), name: 'Entregado', color: 'success', position: 3, is_done: true },
@@ -190,4 +190,4 @@ export function defaultWorkflowSeed(id: () => string) {
   return { stages, workflows: [cues, album], statuses }
 }
 
-export const STAGE_COLORS = ['neutral', 'info', 'warning', 'accent', 'success', 'danger'] as const
+export const STAGE_COLORS = ['violet', 'info', 'warning', 'accent', 'success', 'danger', 'neutral'] as const

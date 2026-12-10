@@ -10,7 +10,7 @@ import { firstStatusOfStage, projectProgress, projectStage } from '@/lib/project
 import { docPayState, docTotals, expenseTotals, isIncomeDoc } from '@/lib/tax'
 import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
 import type { FileKind, FileRow, Item } from '@/lib/types'
-import { Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Progress, Segmented, Select, Stat, Table, Tabs, Textarea, toneOf } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Progress, Segmented, Select, Stat, Table, Tabs, Textarea, toneBg, toneOf } from '@/components/ui'
 import { Menu, Modal, useConfirm } from '@/components/ui/overlay'
 import { KanbanBoard } from '@/components/Kanban'
 import { CoverSlot, DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
@@ -19,6 +19,7 @@ import { Markdown } from '@/components/Markdown'
 import { ItemDrawer } from '@/components/projects/ItemDrawer'
 import { useItemActions } from '@/components/projects/itemActions'
 import { ProjectFormModal } from '@/components/projects/ProjectForm'
+import { Sleeve } from '@/components/projects/Sleeve'
 
 type Tab = 'board' | 'brief' | 'list' | 'files' | 'finance' | 'activity'
 
@@ -113,11 +114,13 @@ export default function ProjectDetail() {
       </Link>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
-          <CoverSlot projectId={project.id} covers={covers} />
+          <CoverSlot projectId={project.id} covers={covers} size="xl" fallback={<Sleeve title={project.name} seed={project.id} colorKey={project.client_id ?? project.id} variant="thumb" />} />
           <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[26px] md:text-[30px] font-semibold tracking-tight">{project.name}</h1>
-            {stage && <Badge tone={toneOf(stage.color)}>{stage.name}</Badge>}
+            {stage && (
+              <span className={cn('inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-panel', toneBg[toneOf(stage.color)])}>{stage.name}</span>
+            )}
             {manual && <span className="text-[12px] text-faint">fijado manualmente</span>}
             {project.archived && <Badge>Archivado</Badge>}
           </div>
@@ -165,7 +168,7 @@ export default function ProjectDetail() {
         <div className="card p-4">
           <div className="text-[12px] text-muted">Progreso</div>
           <div className="mt-1 text-[22px] font-semibold tabular">{Math.round(progress * 100)} %</div>
-          <Progress value={progress} className="mt-2" />
+          <Progress value={progress} tone={toneOf(stage?.color)} className="mt-2" />
         </div>
         <div className="card p-4">
           <div className="text-[12px] text-muted">{labelPlural}</div>
@@ -324,7 +327,13 @@ export default function ProjectDetail() {
         </Card>
       )}
 
-      {tab === 'brief' && <ProjectBrief projectId={project.id} description={project.description} covers={covers} onSave={(description) => pm.update(project.id, { description })} />}
+      {tab === 'brief' && <ProjectBrief
+          projectId={project.id}
+          description={project.description}
+          covers={covers}
+          onSave={(description) => pm.update(project.id, { description })}
+          coverFallback={<Sleeve title={project.name} seed={project.id} colorKey={project.client_id ?? project.id} subtitle={client?.name} />}
+        />}
       {tab === 'files' && <ProjectFiles projectId={project.id} items={items} />}
       {tab === 'finance' && <ProjectFinance projectId={project.id} budget={project.budget} currency={project.currency} items={items} />}
       {tab === 'activity' && (
@@ -625,7 +634,19 @@ function FeedbackChip({ item, empty = null }: { item: Item; empty?: ReactNode })
   )
 }
 
-function ProjectBrief({ projectId, description, covers, onSave }: { projectId: string; description: string | null; covers: FileRow[]; onSave: (d: string | null) => void }) {
+function ProjectBrief({
+  projectId,
+  description,
+  covers,
+  onSave,
+  coverFallback,
+}: {
+  projectId: string
+  description: string | null
+  covers: FileRow[]
+  onSave: (d: string | null) => void
+  coverFallback: ReactNode
+}) {
   const { rows: files } = useRows('files')
   const { upload } = useFileActions()
   const [preview, setPreview] = useState<FileRow | null>(null)
@@ -677,8 +698,8 @@ function ProjectBrief({ projectId, description, covers, onSave }: { projectId: s
       <div className="space-y-5">
         <Card className="p-4">
           <div className="mb-3 text-[13px] font-semibold">Portada</div>
-          <CoverSlot projectId={projectId} covers={covers} size="lg" />
-          <p className="mt-2 text-[12px] text-faint">Cuando salga el álbum, súbela para reconocerlo de un vistazo.</p>
+          <CoverSlot projectId={projectId} covers={covers} size="lg" fallback={coverFallback} />
+          <p className="mt-2 text-[12px] text-faint">Hasta que subas la real, se usa una generada con el color del publisher. Pulsa encima para subirla.</p>
         </Card>
         <Card className="p-4">
           <div className="mb-3 text-[13px] font-semibold">Documento del brief</div>

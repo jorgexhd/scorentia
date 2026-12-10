@@ -64,15 +64,21 @@ export default function Dashboard() {
   const deliveries = useMemo(() => {
     const active = new Map(projects.filter((p) => !p.archived).map((p) => [p.id, p]))
     const list: { id: string; title: string; sub: string; date: string; href: string; kind: 'item' | 'project' }[] = []
+    // Lo que está en la última etapa abierta (En revisión) ya lo has entregado: si la fecha pasó, no es un retraso tuyo.
+    const open = idx.stages.filter((s) => !s.is_done)
+    const waiting = open.length > 1 ? open[open.length - 1].id : null
+    const waitingLate = (stageId: string | undefined, date: string) => !!waiting && stageId === waiting && (daysUntil(date) ?? 0) < 0
     for (const it of items) {
       const p = active.get(it.project_id)
-      if (!p || !it.due_date || itemStage(it, idx)?.is_done) continue
+      const st = itemStage(it, idx)
+      if (!p || !it.due_date || st?.is_done || waitingLate(st?.id, it.due_date)) continue
       list.push({ id: it.id, title: it.title, sub: p.name, date: it.due_date, href: `/proyectos/${p.id}?cue=${it.id}`, kind: 'item' })
     }
     for (const p of active.values()) {
       if (!p.due_date) continue
       const its = items.filter((i) => i.project_id === p.id)
-      if (projectStage(p, its, idx).stage?.is_done) continue
+      const st = projectStage(p, its, idx).stage
+      if (st?.is_done || waitingLate(st?.id, p.due_date)) continue
       list.push({ id: p.id, title: p.name, sub: 'Entrega del proyecto', date: p.due_date, href: `/proyectos/${p.id}`, kind: 'project' })
     }
     return list.filter((x) => (daysUntil(x.date) ?? 99) <= 21).sort((a, b) => a.date.localeCompare(b.date))

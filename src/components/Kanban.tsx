@@ -17,7 +17,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities'
 import { cn } from '@/lib/format'
 import { between } from '@/lib/projects'
-import { Dot, type Tone } from './ui'
+import { Dot, toneBg, type Tone } from './ui'
 
 export interface KanbanColumn {
   id: string
@@ -43,7 +43,8 @@ function Column({ col, ids, children }: { col: KanbanColumn; ids: string[]; chil
       )}
       aria-label={typeof col.title === 'string' ? col.title : undefined}
     >
-      <header className="flex items-center gap-2 px-3.5 pt-3.5 pb-2.5">
+      <div className={cn('mx-3.5 mt-0 h-1 rounded-b-full', toneBg[col.tone ?? 'neutral'])} aria-hidden />
+      <header className="flex items-center gap-2 px-3.5 pt-3 pb-2.5">
         <Dot tone={col.tone ?? 'neutral'} />
         <h3 className="flex-1 truncate text-[13px] font-semibold">{col.title}</h3>
         <span className="text-[12px] text-faint tabular">{ids.length}</span>

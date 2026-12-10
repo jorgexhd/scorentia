@@ -5,7 +5,7 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 ## Qué incluye
 
 **Proyectos**
-- Tablero Kanban de proyectos por **etapas generales** (Por hacer → En producción → En revisión → Entregado), más vistas de lista y calendario.
+- **Galería de proyectos** con su portada (o una generada con el color del publisher), etiquetas de color y avance de canciones. Arriba eliges el **año** y marcas las **etapas** que quieres ver (Por hacer → En producción → En revisión → Entregado; por defecto, Por hacer). También hay vista de lista y calendario.
 - Cada proyecto (un álbum, un tráiler, una OST…) contiene sus **canciones o cues**, que a su vez tienen su propio tablero.
 - **Plantillas de flujo comunes**: defines una vez los estados detallados (Brief recibido, Composición, Mezcla, Cambios solicitados, Enviado al cliente…) y a qué etapa general pertenece cada uno. Al cambiar el estado de un cue, el proyecto se coloca solo en la etapa que corresponde. Se editan en *Ajustes → Flujo de trabajo*.
 - Por cada cue: **versiones de audio** (v1, v2, v3… con reproductor y forma de onda, notas y feedback), **briefs en PDF**, stems y referencias, BPM, tonalidad, duración, fee, ISRC/ISWC y actividad.

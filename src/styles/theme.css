@@ -14,14 +14,16 @@
   --accent: #bfa67a;
   --accent-soft: rgba(191, 166, 122, 0.16);
   --on-accent: #11131b;
-  --success: #83c8aa;
-  --success-soft: rgba(131, 200, 170, 0.13);
-  --warning: #eac082;
-  --warning-soft: rgba(234, 192, 130, 0.13);
-  --danger: #f09a9a;
-  --danger-soft: rgba(240, 154, 154, 0.13);
-  --info: #a6bdf6;
-  --info-soft: rgba(166, 189, 246, 0.13);
+  --success: #3fd08f;
+  --success-soft: rgba(63, 208, 143, 0.16);
+  --warning: #ffb648;
+  --warning-soft: rgba(255, 182, 72, 0.16);
+  --danger: #ff7a85;
+  --danger-soft: rgba(255, 122, 133, 0.16);
+  --info: #6f9bff;
+  --info-soft: rgba(111, 155, 255, 0.17);
+  --violet: #b392ff;
+  --violet-soft: rgba(179, 146, 255, 0.17);
   /* Series de gráficos (validadas: banda de luminosidad, croma, daltonismo y contraste) */
   --chart-1: #bf9145;
   --chart-2: #7896e0;
@@ -29,6 +31,20 @@
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   --date-icon-filter: invert(1);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B5BAC7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* Pinturas para portadas generadas y etiquetas (texto blanco encima: contraste ≥ 4,2:1) */
+  --paint-1: #2f4cf0;
+  --paint-2: #d0246f;
+  --paint-3: #c2470a;
+  --paint-4: #7436e6;
+  --paint-5: #0b7f86;
+  --paint-6: #cf2a3c;
+  --paint-7: #137f4c;
+  --paint-8: #0a6fb8;
+  --paint-9: #5b7a0a;
+  --paint-10: #9a6a00;
+  --paint-11: #00708f;
+  --paint-12: #9d2bb0;
 
   --font-ui: "Inter Variable", Inter, system-ui, -apple-system, "SF Pro Text", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
@@ -57,14 +73,16 @@
   --accent: #785b2d;
   --accent-soft: rgba(120, 91, 45, 0.12);
   --on-accent: #ffffff;
-  --success: #176447;
-  --success-soft: rgba(23, 100, 71, 0.1);
-  --warning: #865600;
-  --warning-soft: rgba(134, 86, 0, 0.1);
-  --danger: #a32735;
-  --danger-soft: rgba(163, 39, 53, 0.09);
-  --info: #3455a2;
-  --info-soft: rgba(52, 85, 162, 0.1);
+  --success: #0f7a47;
+  --success-soft: rgba(15, 122, 71, 0.12);
+  --warning: #b25400;
+  --warning-soft: rgba(230, 120, 0, 0.14);
+  --danger: #c4243a;
+  --danger-soft: rgba(196, 36, 58, 0.11);
+  --info: #2455d8;
+  --info-soft: rgba(36, 85, 216, 0.11);
+  --violet: #6b2fd6;
+  --violet-soft: rgba(107, 47, 214, 0.11);
   --chart-1: #a8792c;
   --chart-2: #4a6cc2;
   --overlay: rgba(23, 25, 35, 0.32);

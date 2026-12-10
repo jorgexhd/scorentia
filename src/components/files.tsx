@@ -300,10 +300,25 @@ export function useFileUrl(path: string | null | undefined) {
   return url
 }
 
-const COVER_SIZE = { sm: 'size-10 rounded-md', md: 'size-16 rounded-[12px]', lg: 'aspect-square w-full rounded-card' }
+const COVER_SIZE = { sm: 'size-10 rounded-md', md: 'size-16 rounded-[12px]', xl: 'size-20 md:size-24 rounded-[14px]', lg: 'aspect-square w-full rounded-card' }
 
 /** Portada del proyecto: la imagen o un hueco para subirla. Al subir otra, sustituye a la anterior. */
-export function CoverSlot({ projectId, covers, size = 'md', editable = true, className }: { projectId: string; covers: FileRow[]; size?: keyof typeof COVER_SIZE; editable?: boolean; className?: string }) {
+export function CoverSlot({
+  projectId,
+  covers,
+  size = 'md',
+  editable = true,
+  className,
+  fallback,
+}: {
+  projectId: string
+  covers: FileRow[]
+  size?: keyof typeof COVER_SIZE
+  editable?: boolean
+  className?: string
+  /** Lo que se ve mientras no hay portada (p. ej. la portada generada). */
+  fallback?: ReactNode
+}) {
   const { upload } = useFileActions()
   const m = useMutations('files')
   const input = useRef<HTMLInputElement>(null)
@@ -320,7 +335,11 @@ export function CoverSlot({ projectId, covers, size = 'md', editable = true, cla
   }
   const box = cn('relative shrink-0 overflow-hidden border border-border-soft bg-raised', COVER_SIZE[size], className)
   if (!editable)
-    return <span className={box}>{url ? <img src={url} alt="" className="size-full object-cover" /> : <ImageIcon className="absolute inset-0 m-auto size-4 text-faint" />}</span>
+    return (
+      <span className={box}>
+        {url ? <img src={url} alt="" className="size-full object-cover" /> : fallback ? <span className="absolute inset-0 [&>*]:size-full">{fallback}</span> : <ImageIcon className="absolute inset-0 m-auto size-4 text-faint" />}
+      </span>
+    )
   return (
     <>
       <button
@@ -329,12 +348,20 @@ export function CoverSlot({ projectId, covers, size = 'md', editable = true, cla
           e.stopPropagation()
           input.current?.click()
         }}
-        className={cn(box, 'group', !cover && 'border-dashed hover:border-border')}
+        className={cn(box, 'group', !cover && !fallback && 'border-dashed hover:border-border', !!fallback && 'border-transparent')}
         title={cover ? 'Cambiar la portada' : 'Añadir portada'}
         aria-label={cover ? 'Cambiar la portada' : 'Añadir portada'}
       >
         {url ? (
           <img src={url} alt="Portada" className="size-full object-cover" />
+        ) : fallback ? (
+          <>
+            <span className="absolute inset-0 [&>*]:size-full">{fallback}</span>
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+              <ImagePlus className={size === 'lg' ? 'size-6' : 'size-4'} />
+              {size === 'lg' && <span className="text-[12px] font-medium">Subir la portada</span>}
+            </span>
+          </>
         ) : (
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-faint group-hover:text-text">
             <ImagePlus className={size === 'lg' ? 'size-6' : 'size-4'} />

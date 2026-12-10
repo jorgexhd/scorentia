@@ -275,7 +275,7 @@ export function CardHeader({ title, subtitle, action, className }: { title: Reac
   )
 }
 
-export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'accent'
+export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'accent' | 'violet'
 
 const toneClass: Record<Tone, string> = {
   neutral: 'bg-raised text-muted',
@@ -284,14 +284,16 @@ const toneClass: Record<Tone, string> = {
   danger: 'bg-danger-soft text-danger',
   info: 'bg-info-soft text-info',
   accent: 'bg-accent-soft text-accent',
+  violet: 'bg-violet-soft text-violet',
 }
-const dotClass: Record<Tone, string> = {
+export const toneBg: Record<Tone, string> = {
   neutral: 'bg-faint',
   success: 'bg-success',
   warning: 'bg-warning',
   danger: 'bg-danger',
   info: 'bg-info',
   accent: 'bg-accent',
+  violet: 'bg-violet',
 }
 
 export const toneText: Record<Tone, string> = {
@@ -301,23 +303,24 @@ export const toneText: Record<Tone, string> = {
   danger: 'text-danger',
   info: 'text-info',
   accent: 'text-accent',
+  violet: 'text-violet',
 }
 
 export function toneOf(color: string | null | undefined): Tone {
-  return (['neutral', 'success', 'warning', 'danger', 'info', 'accent'] as Tone[]).includes(color as Tone) ? (color as Tone) : 'neutral'
+  return (['neutral', 'success', 'warning', 'danger', 'info', 'accent', 'violet'] as Tone[]).includes(color as Tone) ? (color as Tone) : 'neutral'
 }
 
 export function Badge({ tone = 'neutral', children, dot = true, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[12px] font-medium whitespace-nowrap', toneClass[tone], className)}>
-      {dot && <span className={cn('size-1.5 rounded-full', dotClass[tone])} />}
+      {dot && <span className={cn('size-1.5 rounded-full', toneBg[tone])} />}
       {children}
     </span>
   )
 }
 
 export function Dot({ tone = 'neutral', className }: { tone?: Tone; className?: string }) {
-  return <span className={cn('inline-block size-2 rounded-full shrink-0', dotClass[tone], className)} />
+  return <span className={cn('inline-block size-2 rounded-full shrink-0', toneBg[tone], className)} />
 }
 
 export function Money({ value, currency = 'EUR', className, sign, colored }: { value: number; currency?: string; className?: string; sign?: boolean; colored?: boolean }) {
@@ -331,7 +334,7 @@ export function Money({ value, currency = 'EUR', className, sign, colored }: { v
 export function Progress({ value, className, tone = 'accent' }: { value: number; className?: string; tone?: Tone }) {
   return (
     <div className={cn('h-1 rounded-full bg-raised overflow-hidden', className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out', dotClass[tone])} style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} />
+      <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out', toneBg[tone])} style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} />
     </div>
   )
 }
@@ -425,6 +428,7 @@ const tileClass: Record<Tone, string> = {
   danger: 'from-danger-soft to-danger/5 text-danger ring-danger/15',
   info: 'from-info-soft to-info/5 text-info ring-info/15',
   accent: 'from-accent-soft to-accent/5 text-accent ring-accent/15',
+  violet: 'from-violet-soft to-violet/5 text-violet ring-violet/15',
 }
 
 /** Icono en un cuadrado redondeado con degradado suave, al estilo de los iconos de app. */

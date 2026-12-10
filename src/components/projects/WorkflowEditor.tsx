@@ -11,6 +11,7 @@ import { Badge, Button, Card, CardHeader, Dot, Input, toneOf, type Tone } from '
 import { Menu, useConfirm } from '@/components/ui/overlay'
 
 const COLOR_LABEL: Record<(typeof STAGE_COLORS)[number], string> = {
+  violet: 'Violeta',
   neutral: 'Gris',
   info: 'Azul',
   warning: 'Ámbar',

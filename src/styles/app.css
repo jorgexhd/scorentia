@@ -24,6 +24,8 @@
   --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --font-sans: var(--font-ui);
