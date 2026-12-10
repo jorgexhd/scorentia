@@ -79,7 +79,7 @@ export default function Payrolls() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<BriefcaseBusiness />} tone="info"
         title="Nóminas"
         subtitle="Trabajo por cuenta ajena: cuenta en la renta junto a tu actividad"
         actions={

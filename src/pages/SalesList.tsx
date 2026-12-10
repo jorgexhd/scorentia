@@ -55,7 +55,7 @@ export default function SalesList({ kind }: { kind: 'invoices' | 'quotes' }) {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={isQuotes ? <FileSignature /> : <FileText />}
         title={isQuotes ? 'Presupuestos' : 'Facturas'}
         subtitle={isQuotes ? 'Presupuestos y proformas para tus clientes' : 'Facturas emitidas y rectificativas'}
         actions={

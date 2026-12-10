@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertCircle, Check, CheckCircle2, Info, Lightbulb, Plus, Trash2 } from 'lucide-react'
+import { AlertCircle, CalendarClock, Check, CheckCircle2, HandCoins, Info, Landmark, Lightbulb, PiggyBank, Plus, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { buildAdvice, type Advice } from '@/lib/advice'
 import { forecastYear, type PaymentStatus } from '@/lib/forecast'
+import { reserveYear } from '@/lib/reserve'
+import { ReserveCard } from '@/components/finance/ReserveCard'
 import { cn, fmtDate, money, num, todayISO } from '@/lib/format'
 import { nextBaseChangeDate } from '@/lib/reta'
 import { uid } from '@/lib/db'
@@ -40,6 +42,7 @@ export default function Forecast() {
   const liveCtx = useMemo(() => ({ ...ctx, settings: { ...ctx.settings, forecast: assumptions } }), [ctx, assumptions])
   const f = useMemo(() => forecastYear(liveCtx, year, today), [liveCtx, year, today])
   const advice = useMemo(() => buildAdvice(liveCtx, f), [liveCtx, f])
+  const hucha = useMemo(() => reserveYear(liveCtx, year, today, f.quarters.map((q) => q.m130)), [liveCtx, year, today, f])
 
   if (loading) return <PageSkeleton />
 
@@ -59,6 +62,7 @@ export default function Forecast() {
     <div>
       <PageHeader
         title="Previsión fiscal"
+        icon={<TrendingUp />}
         subtitle={`Lo que te queda por pagar, tu renta ${year} y tu cuota de autónomos`}
         actions={
           <Select
@@ -72,15 +76,25 @@ export default function Forecast() {
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Pendiente con Hacienda" value={money(f.pendingTotal)} hint={`Hasta la renta de junio ${year + 1}`} tone={f.pendingTotal ? 'warning' : undefined} />
-        <Stat label="Ya generado · apártalo" value={money(f.accruedNow)} hint="Lo que deberías tener reservado hoy" />
+        <Stat label="Pendiente con Hacienda" value={money(f.pendingTotal)} hint={`Hasta la renta de junio ${year + 1}`} tone={f.pendingTotal ? 'warning' : undefined} icon={<Landmark />} iconTone="warning" />
         <Stat
+          label="Ya generado · apártalo"
+          value={money(f.accruedNow)}
+          hint={hucha.balance > 0 ? (hucha.balance >= f.accruedNow ? `Cubierto: tienes ${money(hucha.balance)} en la hucha` : `En la hucha ${money(hucha.balance)} · faltan ${money(f.accruedNow - hucha.balance)}`) : 'Lo que deberías tener reservado hoy'}
+          tone={hucha.balance > 0 ? (hucha.balance >= f.accruedNow ? 'success' : 'warning') : undefined}
+          icon={<PiggyBank />}
+        />
+        <Stat
+          icon={<HandCoins />}
+          iconTone={r.resultado >= 0 ? 'warning' : 'success'}
           label={`Renta ${year} prevista`}
           value={money(Math.abs(r.resultado))}
           hint={r.resultado >= 0 ? 'A pagar en junio' : 'A devolver'}
           tone={r.resultado >= 0 ? 'warning' : 'success'}
         />
         <Stat
+          icon={<UserRound />}
+          iconTone="info"
           label="Cuota de autónomos recomendada"
           value={`${money(reta.recommendedQuota)}/mes`}
           hint={`Tramo ${reta.bracket.n} · tabla ${reta.bracket.table}`}
@@ -88,10 +102,14 @@ export default function Forecast() {
         />
       </div>
 
+      <div className="mb-5">
+        <ReserveCard data={hucha} year={year} />
+      </div>
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.4fr_1fr]">
         <div className="min-w-0 space-y-5">
           <Card className="overflow-hidden">
-            <CardHeader title="Calendario de pagos" subtitle="Importes estimados con lo registrado y tu ritmo actual" />
+            <CardHeader title={<span className="flex items-center gap-2"><CalendarClock className="size-4 text-faint" /> Calendario de pagos</span>} subtitle="Importes estimados con lo registrado y tu ritmo actual" />
             <Table>
               <thead>
                 <tr>

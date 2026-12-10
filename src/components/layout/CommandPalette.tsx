@@ -12,9 +12,9 @@ const PAGES = [
   ['Dashboard', '/'],
   ['Proyectos', '/proyectos'],
   ['Calendario', '/calendario'],
-  ['Facturas', '/facturas'],
+  ['Ingresos y facturas', '/facturas'],
   ['Presupuestos', '/presupuestos'],
-  ['Royalties e ingresos', '/ingresos'],
+  ['Royalties', '/facturas?tipo=royalty'],
   ['Gastos', '/gastos'],
   ['Tesorería', '/tesoreria'],
   ['Previsión fiscal', '/prevision'],
@@ -87,7 +87,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               {docs.length > 0 && (
                 <Command.Group heading="Ventas e ingresos" className="[&_[cmdk-group-heading]]:eyebrow [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-2">
                   {docs.map((d) => (
-                    <Command.Item key={d.id} value={`${DOC_TYPE[d.doc_type].label} ${d.code ?? 'borrador'} ${contactName.get(d.contact_id ?? '') ?? ''} ${d.id}`} onSelect={() => go(d.doc_type === 'royalty' ? `/ingresos?ver=${d.id}` : `/ventas/${d.id}`)} className={itemCls}>
+                    <Command.Item key={d.id} value={`${DOC_TYPE[d.doc_type].label} ${d.code ?? 'borrador'} ${contactName.get(d.contact_id ?? '') ?? ''} ${d.id}`} onSelect={() => go(d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`)} className={itemCls}>
                       <FileText />
                       <span className="w-28 truncate mono">{d.code ?? 'Borrador'}</span>
                       <span className="flex-1 truncate">{contactName.get(d.contact_id ?? '') ?? DOC_TYPE[d.doc_type].label}</span>

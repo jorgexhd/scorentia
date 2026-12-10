@@ -79,7 +79,7 @@ export default function Contacts() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<Users />} tone="info"
         title="Contactos"
         subtitle="Clientes, publishers, agencias y proveedores"
         actions={

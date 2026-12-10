@@ -89,7 +89,7 @@ export default function Treasury() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<Wallet />} tone="info"
         title="Tesorería"
         subtitle="Saldos, movimientos y previsión de liquidez"
         actions={
@@ -219,7 +219,7 @@ export default function Treasury() {
                 </thead>
                 <tbody>
                   {list.map((m) => (
-                    <tr key={m.id} className={cn((m.invoice_id || m.expense_id) && 'cursor-pointer')} onClick={() => (m.invoice_id ? nav(ctx.docs.find((d) => d.id === m.invoice_id)?.doc_type === 'royalty' ? `/ingresos?ver=${m.invoice_id}` : `/ventas/${m.invoice_id}`) : m.expense_id ? nav(`/gastos?ver=${m.expense_id}`) : undefined)}>
+                    <tr key={m.id} className={cn((m.invoice_id || m.expense_id) && 'cursor-pointer')} onClick={() => (m.invoice_id ? nav(ctx.docs.find((d) => d.id === m.invoice_id)?.doc_type === 'royalty' ? `/facturas?ver=${m.invoice_id}` : `/ventas/${m.invoice_id}`) : m.expense_id ? nav(`/gastos?ver=${m.expense_id}`) : undefined)}>
                       <td className="text-muted whitespace-nowrap">{fmtShort(m.date)}</td>
                       <td className="max-w-96 truncate">
                         {m.concept || '—'} {docCode(m) && !m.concept?.includes(docCode(m)!) && <span className="mono text-faint text-[12px]">{docCode(m)}</span>}

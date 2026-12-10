@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { addDays, addMonths, endOfMonth, format, startOfMonth, startOfWeek } from 'date-fns'
 import { es } from 'date-fns/locale'
-import { ChevronLeft, ChevronRight, FileText, FolderKanban, Landmark, Music2, Receipt } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, FileText, FolderKanban, Landmark, Music2, Receipt } from 'lucide-react'
 import { useRows } from '@/hooks/useData'
 import { useFinance, useWorkflowIndex } from '@/hooks/useDomain'
 import { capFirst, cn, isoDate, money, todayISO } from '@/lib/format'
@@ -60,7 +60,7 @@ export default function Calendar() {
       const pay = docPayState(d, ctx.movements, today)
       if (!['pending', 'partial', 'overdue'].includes(pay.state) || !d.due_date) continue
       const c = ctx.contacts.find((x) => x.id === d.contact_id)
-      list.push({ id: d.id, kind: 'invoice', date: d.due_date, title: `${c?.name ?? 'Cobro'} · ${money(pay.pending, d.currency, { decimals: 0 })}`, sub: d.code ?? undefined, href: d.doc_type === 'royalty' ? `/ingresos?ver=${d.id}` : `/ventas/${d.id}`, overdue: pay.state === 'overdue' })
+      list.push({ id: d.id, kind: 'invoice', date: d.due_date, title: `${c?.name ?? 'Cobro'} · ${money(pay.pending, d.currency, { decimals: 0 })}`, sub: d.code ?? undefined, href: d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`, overdue: pay.state === 'overdue' })
     }
     for (const e of ctx.expenses.filter(isRealExpense)) {
       const pay = expensePayState(e, ctx.movements, today)
@@ -113,7 +113,7 @@ export default function Calendar() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<CalendarDays />} tone="info"
         title="Calendario"
         subtitle="Entregas, cobros, pagos y plazos fiscales"
         actions={

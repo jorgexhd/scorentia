@@ -86,6 +86,13 @@ export interface SettingsData {
     /** Fin de la tarifa plana, si la tienes. */
     flat_rate_until: string | null
   }
+  /** Hucha para Hacienda: lo que apartas cada mes para pagar el 130 de golpe. */
+  reserve: {
+    /** Porcentaje de los ingresos del mes que apartas. */
+    rate: number
+    /** Meses marcados como apartados ('2026-03' → importe y fecha). */
+    months: Record<string, { amount: number; at: string }>
+  }
   /** Supuestos de la previsión fiscal. */
   forecast: {
     method: 'run_rate' | 'registered'
@@ -282,6 +289,10 @@ export interface DocMeta {
   right_type?: string
   /** Cuenta interna donde se cobró (no sale en la factura). */
   account?: string
+  /** De dónde sale el tipo de cambio (Banco de España, PayPal, Wise…). */
+  fx_source?: string
+  /** Oculto en las listas; sigue contando en impuestos. */
+  archived?: boolean
 }
 
 export interface SalesDoc extends BaseRow {
@@ -329,6 +340,9 @@ export interface ExpenseMeta {
   vat_pct?: number
   /** Cuenta interna con la que se pagó. */
   account?: string
+  fx_source?: string
+  /** Oculto en las listas; sigue contando en impuestos. */
+  archived?: boolean
 }
 
 export interface Expense extends BaseRow {

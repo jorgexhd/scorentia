@@ -19,16 +19,17 @@ export interface ColumnDatum {
 const H = 220
 const PAD = { top: 12, right: 8, bottom: 26, left: 48 }
 
+/** Máximo «redondo» divisible en 4 tramos limpios (10K, 20K, 30K, 40K…). */
 function niceMax(v: number) {
   if (v <= 0) return 1000
   const exp = Math.pow(10, Math.floor(Math.log10(v)))
   const f = v / exp
-  const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10
+  const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 4 ? 4 : f <= 6 ? 6 : f <= 8 ? 8 : 10
   return nice * exp
 }
 
 function tick(v: number) {
-  if (Math.abs(v) >= 10000) return `${Math.round(v / 1000)}K`
+  if (Math.abs(v) >= 10000) return `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(v / 1000)}K`
   return new Intl.NumberFormat('es-ES', { useGrouping: 'always' as any }).format(Math.round(v))
 }
 

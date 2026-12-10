@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import {
+  Banknote,
   BookOpen,
   BriefcaseBusiness,
   Sparkles,
@@ -48,9 +49,8 @@ const NAV: { group: string; items: { to: string; label: string; icon: ReactNode;
   {
     group: 'Finanzas',
     items: [
-      { to: '/facturas', label: 'Facturas', icon: <FileText /> },
+      { to: '/facturas', label: 'Ingresos y facturas', icon: <Banknote /> },
       { to: '/presupuestos', label: 'Presupuestos', icon: <FileSignature /> },
-      { to: '/ingresos', label: 'Royalties e ingresos', icon: <Music2 /> },
       { to: '/gastos', label: 'Gastos', icon: <Receipt /> },
       { to: '/tesoreria', label: 'Tesorería', icon: <Wallet /> },
     ],
@@ -178,7 +178,7 @@ export function QuickAdd({ compact }: { compact?: boolean }) {
         { label: 'Proyecto', icon: <FolderKanban />, onSelect: () => nav('/proyectos?nuevo=1') },
         { label: 'Factura', icon: <FileText />, onSelect: () => nav('/ventas/nuevo?tipo=invoice') },
         { label: 'Presupuesto', icon: <FileSignature />, onSelect: () => nav('/ventas/nuevo?tipo=quote') },
-        { label: 'Royalty / ingreso', icon: <Music2 />, onSelect: () => nav('/ingresos?nuevo=1') },
+        { label: 'Royalty / ingreso', icon: <Music2 />, onSelect: () => nav('/facturas?nuevo=royalty') },
         { label: 'Gasto', icon: <Receipt />, onSelect: () => nav('/gastos?nuevo=1') },
         { separator: true, label: '' },
         { label: 'Contacto', icon: <Contact />, onSelect: () => nav('/contactos?nuevo=1') },

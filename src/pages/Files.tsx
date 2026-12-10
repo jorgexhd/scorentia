@@ -38,7 +38,7 @@ export default function Files() {
     if (f.entity_type === 'project') return { label: projectName.get(f.entity_id) ?? 'Proyecto', href: `/proyectos/${f.entity_id}` }
     if (f.entity_type === 'invoice') {
       const d = docs.find((x) => x.id === f.entity_id)
-      return { label: d?.code ? `Documento ${d.code}` : 'Documento', href: d ? (d.doc_type === 'royalty' ? `/ingresos?ver=${d.id}` : `/ventas/${d.id}`) : null }
+      return { label: d?.code ? `Documento ${d.code}` : 'Documento', href: d ? (d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`) : null }
     }
     if (f.entity_type === 'expense') {
       const e = expenses.find((x) => x.id === f.entity_id)
@@ -64,7 +64,7 @@ export default function Files() {
 
   return (
     <div>
-      <PageHeader title="Archivos" subtitle="Briefs, versiones, stems, contratos y justificantes de todos tus proyectos" />
+      <PageHeader icon={<FilesIcon />} tone="neutral" title="Archivos" subtitle="Briefs, versiones, stems, contratos y justificantes de todos tus proyectos" />
 
       <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-3">
         <Card className="p-4 md:col-span-2">

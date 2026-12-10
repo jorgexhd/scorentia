@@ -547,7 +547,7 @@ function ProjectFinance({ projectId, budget, currency, items }: { projectId: str
                   const ps = docPayState(d, movements, today)
                   const st = d.doc_type === 'quote' || d.doc_type === 'proforma' ? QUOTE_STATE[d.status] : PAY_STATE[ps.state]
                   return (
-                    <tr key={d.id} className="cursor-pointer" onClick={() => nav(d.doc_type === 'royalty' ? `/ingresos?ver=${d.id}` : `/ventas/${d.id}`)}>
+                    <tr key={d.id} className="cursor-pointer" onClick={() => nav(d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`)}>
                       <td className="mono">{d.code ?? 'Borrador'}</td>
                       <td className="text-muted">{DOC_TYPE[d.doc_type].label}</td>
                       <td>{st && <Badge tone={st.tone}>{st.label}</Badge>}</td>

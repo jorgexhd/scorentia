@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { AlertCircle, CalendarClock, Check, CircleDollarSign, Copy, Info as InfoIcon } from 'lucide-react'
+import { AlertCircle, CalendarClock, Check, CircleDollarSign, Copy, Info as InfoIcon, Landmark } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
@@ -166,7 +166,7 @@ export default function Taxes() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<Landmark />} tone="accent"
         title="Impuestos"
         subtitle="Modelos trimestrales y anuales calculados a partir de tus facturas y gastos"
         actions={
@@ -260,7 +260,7 @@ export default function Taxes() {
                         .sort((a, b) => b.baseEur - a.baseEur)
                         .slice(0, 6)
                         .map((r) => (
-                          <tr key={r.doc.id} className="cursor-pointer" onClick={() => nav(r.doc.doc_type === 'royalty' ? `/ingresos?ver=${r.doc.id}` : `/ventas/${r.doc.id}`)}>
+                          <tr key={r.doc.id} className="cursor-pointer" onClick={() => nav(r.doc.doc_type === 'royalty' ? `/facturas?ver=${r.doc.id}` : `/ventas/${r.doc.id}`)}>
                             <td className="mono text-[12px] text-muted">{r.doc.code ?? '—'}</td>
                             <td className="truncate">
                               {flag(r.contact?.country)} {r.contact?.name ?? 'Sin cliente'}

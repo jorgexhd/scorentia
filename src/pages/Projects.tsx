@@ -73,7 +73,7 @@ export default function Projects() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<FolderKanban />} tone="accent"
         title="Proyectos"
         subtitle={`${enriched.filter((e) => !e.stage?.is_done).length} en curso · ${items.length} cues y canciones`}
         actions={

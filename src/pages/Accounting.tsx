@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ChevronRight, Download } from 'lucide-react'
+import { ChevronRight, Download, Scale } from 'lucide-react'
 import { useRows } from '@/hooks/useData'
 import { useFinance } from '@/hooks/useDomain'
 import { PeriodPicker, usePeriod } from '@/hooks/usePeriod'
@@ -131,7 +131,7 @@ export default function Accounting() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<Scale />} tone="neutral"
         title="Contabilidad"
         subtitle="Libros registro obligatorios y contabilidad según el Plan General Contable, generados automáticamente"
         actions={
@@ -180,7 +180,7 @@ export default function Accounting() {
               </thead>
               <tbody>
                 {incomeRows.map(({ d, t, c }) => (
-                  <tr key={d.id} className="cursor-pointer" onClick={() => nav(d.doc_type === 'royalty' ? `/ingresos?ver=${d.id}` : `/ventas/${d.id}`)}>
+                  <tr key={d.id} className="cursor-pointer" onClick={() => nav(d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`)}>
                     <td className="whitespace-nowrap text-muted">{fmtShort(d.issue_date)}</td>
                     <td className="mono text-[12px]">{d.code ?? '—'}</td>
                     <td className="max-w-56 truncate">{c?.legal_name || c?.name || '—'}</td>

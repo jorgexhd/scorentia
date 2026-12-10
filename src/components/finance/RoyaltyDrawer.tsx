@@ -1,171 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { Music2, Paperclip, Plus, Trash2, Wallet, X } from 'lucide-react'
+// Ficha de una liquidación de royalties (ingreso sin factura emitida por ti).
+import { useEffect, useState } from 'react'
+import { Paperclip, Trash2, Wallet, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useSettings } from '@/hooks/useSettings'
-import { PeriodPicker, usePeriod } from '@/hooks/usePeriod'
-import { CURRENCIES, defaultTaxes, flag } from '@/lib/countries'
-import { fmtDate, fmtShort, money, round2, todayISO } from '@/lib/format'
+import { CURRENCIES, defaultTaxes } from '@/lib/countries'
+import { fmtDate, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
 import { accountOptions, PAY_STATE, ROYALTY_TYPES } from '@/lib/labels'
-import { blankDoc, newLine } from '@/lib/sales'
+import { newLine } from '@/lib/sales'
 import { docPayState, docTotals } from '@/lib/tax'
 import type { FileRow, SalesDoc } from '@/lib/types'
-import { AmountInput, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Input, Money, PageHeader, PageSkeleton, SearchInput, Select, Stat, Table, Textarea } from '@/components/ui'
+import { AmountInput, Badge, Button, Checkbox, Input, Select, Textarea } from '@/components/ui'
 import { Drawer, useConfirm } from '@/components/ui/overlay'
 import { ContactSelect, ProjectSelect } from '@/components/ContactForm'
 import { DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
 import { PaymentModal } from '@/components/finance/PaymentModal'
 
-export default function Incomes() {
-  const [params, setParams] = useSearchParams()
-  const { rows: docs, loading } = useRows('sales_docs')
-  const { rows: contacts } = useRows('contacts')
-  const { rows: movements } = useRows('movements')
-  const { settings } = useSettings()
-  const { range, label } = usePeriod()
-  const [q, setQ] = useState('')
-  const today = todayISO()
-  const contactById = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts])
-  const isNew = params.get('nuevo') === '1'
-  const viewId = params.get('ver')
-  const fresh = useMemo(() => (isNew ? blankDoc('royalty', settings) : null), [isNew]) // eslint-disable-line react-hooks/exhaustive-deps
-  const open = fresh ?? (viewId ? (docs.find((d) => d.id === viewId) ?? null) : null)
-
-  const list = useMemo(
-    () =>
-      docs
-        .filter((d) => d.doc_type === 'royalty' && d.issue_date >= range[0] && d.issue_date <= range[1])
-        .map((d) => ({ d, t: docTotals(d), pay: docPayState(d, movements, today), c: d.contact_id ? contactById.get(d.contact_id) : undefined }))
-        .filter((x) => !q || `${x.d.code ?? ''} ${x.c?.name ?? ''} ${x.d.meta?.works ?? ''} ${x.d.meta?.period ?? ''}`.toLowerCase().includes(q.toLowerCase()))
-        .sort((a, b) => b.d.issue_date.localeCompare(a.d.issue_date)),
-    [docs, range, movements, today, contactById, q],
-  )
-
-  if (loading) return <PageSkeleton />
-
-  const total = list.reduce((s, x) => s + x.t.baseEur, 0)
-  const pending = list.filter((x) => x.pay.state !== 'paid' && x.d.status !== 'cancelled').reduce((s, x) => s + x.pay.pending * Number(x.d.exchange_rate || 1), 0)
-  const byType = ROYALTY_TYPES.map((rt) => ({ ...rt, amount: list.filter((x) => (x.d.meta?.right_type ?? 'other') === rt.id).reduce((s, x) => s + x.t.baseEur, 0) })).filter((x) => x.amount > 0)
-  const byPayer = [...list.reduce((m, x) => m.set(x.c?.name ?? 'Sin pagador', (m.get(x.c?.name ?? 'Sin pagador') ?? 0) + x.t.baseEur), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 6)
-  const maxType = Math.max(1, ...byType.map((b) => b.amount))
-  const maxPayer = Math.max(1, ...byPayer.map((b) => b[1]))
-
-  return (
-    <div>
-      <PageHeader
-        title="Royalties e ingresos"
-        subtitle="Liquidaciones de SGAE, publishers, distribuidoras y otros ingresos sin factura emitida"
-        actions={
-          <>
-            <PeriodPicker />
-            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
-              Nueva liquidación
-            </Button>
-          </>
-        }
-      />
-      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label={`Royalties · ${label}`} value={money(total)} hint={`${list.length} liquidaciones`} />
-        <Stat label="Pendiente de cobro" value={money(pending)} tone={pending ? 'warning' : undefined} />
-        <Stat label="Retenciones" value={money(list.reduce((s, x) => s + x.t.irpfEur + x.t.withholdingEur, 0))} hint="IRPF y retenciones en origen" />
-      </div>
-
-      {list.length > 0 && (
-        <div className="mb-5 grid gap-5 lg:grid-cols-2">
-          <Card>
-            <CardHeader title="Por tipo de derecho" subtitle={label} />
-            <div className="space-y-2.5 px-4 pb-4">
-              {byType.map((b) => (
-                <BarRow key={b.id} label={b.name} value={b.amount} max={maxType} />
-              ))}
-            </div>
-          </Card>
-          <Card>
-            <CardHeader title="Por pagador" subtitle={label} />
-            <div className="space-y-2.5 px-4 pb-4">
-              {byPayer.map(([name, v]) => (
-                <BarRow key={name} label={name} value={v} max={maxPayer} />
-              ))}
-            </div>
-          </Card>
-        </div>
-      )}
-
-      <div className="mb-4">
-        <SearchInput value={q} onChange={setQ} placeholder="Buscar pagador, obra, periodo…" className="w-full sm:w-80" />
-      </div>
-      <Card className="overflow-hidden">
-        {list.length ? (
-          <Table>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Pagador</th>
-                <th>Referencia</th>
-                <th>Periodo</th>
-                <th>Tipo</th>
-                <th>Estado</th>
-                <th className="num">Base</th>
-                <th className="num">A cobrar</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map(({ d, t, pay, c }) => (
-                <tr key={d.id} className="cursor-pointer" onClick={() => setParams({ ver: d.id })}>
-                  <td className="text-muted whitespace-nowrap">{fmtShort(d.issue_date)}</td>
-                  <td className="max-w-52 truncate">
-                    {c && <span className="mr-1.5">{flag(c.country)}</span>}
-                    {c?.name ?? '—'}
-                  </td>
-                  <td className="mono text-muted">{d.code ?? '—'}</td>
-                  <td className="text-muted">{d.meta?.period ?? '—'}</td>
-                  <td className="text-muted max-w-48 truncate">{ROYALTY_TYPES.find((r) => r.id === d.meta?.right_type)?.name ?? '—'}</td>
-                  <td>
-                    <Badge tone={PAY_STATE[pay.state].tone}>{PAY_STATE[pay.state].label}</Badge>
-                  </td>
-                  <td className="num text-muted">{money(t.base, d.currency)}</td>
-                  <td className="num font-medium">
-                    <Money value={t.total - Number(d.foreign_withholding || 0)} currency={d.currency} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
-          <EmptyState
-            icon={<Music2 className="size-5" />}
-            title={`Sin liquidaciones en ${label}`}
-            description="Registra cada liquidación de derechos (SGAE, publishers, distribuidoras digitales). Cuentan como ingreso en tus impuestos sin duplicar facturas."
-            action={
-              <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
-                Nueva liquidación
-              </Button>
-            }
-          />
-        )}
-      </Card>
-      <RoyaltyDrawer doc={open} onClose={() => setParams({})} />
-    </div>
-  )
-}
-
-function BarRow({ label, value, max }: { label: string; value: number; max: number }) {
-  return (
-    <div>
-      <div className="mb-1 flex justify-between text-[13px]">
-        <span className="truncate text-muted">{label}</span>
-        <span className="amount">{money(value)}</span>
-      </div>
-      <div className="h-1.5 rounded-full bg-raised">
-        <div className="h-full rounded-full bg-accent/80" style={{ width: `${(value / max) * 100}%` }} />
-      </div>
-    </div>
-  )
-}
-
-function RoyaltyDrawer({ doc, onClose }: { doc: SalesDoc | null; onClose: () => void }) {
+export function RoyaltyDrawer({ doc, onClose }: { doc: SalesDoc | null; onClose: () => void }) {
   const { rows: docs } = useRows('sales_docs')
   const { rows: movements } = useRows('movements')
   const { rows: files } = useRows('files')

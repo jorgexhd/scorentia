@@ -78,7 +78,7 @@ export default function ContactDetail() {
   const regime = contactRegime(c)
   const isClient = c.kind !== 'supplier'
   const isSupplier = c.kind !== 'client'
-  const docLink = (d: { id: string; doc_type: string }) => (d.doc_type === 'royalty' ? `/ingresos?ver=${d.id}` : `/ventas/${d.id}`)
+  const docLink = (d: { id: string; doc_type: string }) => (d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`)
 
   const remove = async () => {
     const linked = data.myDocs.length + data.myExpenses.length + data.myProjects.length

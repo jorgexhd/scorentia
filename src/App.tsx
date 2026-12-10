@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { Toaster, toast } from 'sonner'
 import { AuthProvider, useAuth } from '@/hooks/useAuth'
@@ -19,7 +19,7 @@ const ProjectDetail = lazy(() => import('@/pages/ProjectDetail'))
 const CalendarPage = lazy(() => import('@/pages/Calendar'))
 const SalesList = lazy(() => import('@/pages/SalesList'))
 const SalesEditor = lazy(() => import('@/pages/SalesEditor'))
-const Incomes = lazy(() => import('@/pages/Incomes'))
+const Income = lazy(() => import('@/pages/Income'))
 const Expenses = lazy(() => import('@/pages/Expenses'))
 const Treasury = lazy(() => import('@/pages/Treasury'))
 const Taxes = lazy(() => import('@/pages/Taxes'))
@@ -44,6 +44,12 @@ const queryClient = new QueryClient({
       }),
   }),
 })
+
+/** La antigua página de royalties vive ahora dentro de Ingresos. */
+function LegacyIncome() {
+  const { search } = useLocation()
+  return <Navigate to={`/facturas${search}`} replace />
+}
 
 function Splash() {
   return (
@@ -97,10 +103,10 @@ function Gate() {
             <Route path="/proyectos" element={<Projects />} />
             <Route path="/proyectos/:id" element={<ProjectDetail />} />
             <Route path="/calendario" element={<CalendarPage />} />
-            <Route path="/facturas" element={<SalesList kind="invoices" />} />
+            <Route path="/facturas" element={<Income />} />
             <Route path="/presupuestos" element={<SalesList kind="quotes" />} />
             <Route path="/ventas/:id" element={<SalesEditor />} />
-            <Route path="/ingresos" element={<Incomes />} />
+            <Route path="/ingresos" element={<LegacyIncome />} />
             <Route path="/gastos" element={<Expenses />} />
             <Route path="/tesoreria" element={<Treasury />} />
             <Route path="/impuestos" element={<Taxes />} />

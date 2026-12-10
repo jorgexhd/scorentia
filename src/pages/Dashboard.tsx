@@ -2,14 +2,14 @@ import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
-import { ArrowRight, CalendarClock, Check, FileText, FolderKanban, Music2, Sparkles, UserPlus, Wallet } from 'lucide-react'
+import { ArrowRight, Banknote, CalendarClock, Check, FolderKanban, Music2, Receipt, Sparkles, TrendingUp, UserPlus, Wallet } from 'lucide-react'
 import { useRows } from '@/hooks/useData'
 import { useFinance, useWorkflowIndex } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { capFirst, cn, daysUntil, fmtDate, fmtShort, money, num, relativeDue, round2, todayISO } from '@/lib/format'
 import { itemStage, projectProgress, projectStage, projectWorkflow } from '@/lib/projects'
 import { currentQuarter, docPayState, isIncomeDoc, model130, model303, monthlySeries, nextDeadline, noWithholdingReserve, periodSummary, quarterRange, withholdingModel, type Quarter } from '@/lib/tax'
-import { Badge, Button, Card, CardHeader, EmptyState, PageSkeleton, Progress, toneOf } from '@/components/ui'
+import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageSkeleton, Progress, toneOf, type Tone } from '@/components/ui'
 import { ColumnChart } from '@/components/charts/ColumnChart'
 
 function greeting() {
@@ -183,15 +183,18 @@ export default function Dashboard() {
             )
           }
           onClick={() => nav('/facturas')}
+          icon={<Banknote />}
         />
-        <Tile label={`Gastos ${year}`} value={money(d.sum.gastos, 'EUR', { decimals: 0 })} hint="Deducibles, incluida amortización" onClick={() => nav('/gastos')} />
-        <Tile label="Beneficio neto" value={money(d.sum.beneficio, 'EUR', { decimals: 0 })} hint={margin != null ? `Margen del ${num(margin, 0)} %` : 'Antes de IRPF'} />
+        <Tile icon={<Receipt />} iconTone="info" label={`Gastos ${year}`} value={money(d.sum.gastos, 'EUR', { decimals: 0 })} hint="Deducibles, incluida amortización" onClick={() => nav('/gastos')} />
+        <Tile icon={<TrendingUp />} iconTone="success" label="Beneficio neto" value={money(d.sum.beneficio, 'EUR', { decimals: 0 })} hint={margin != null ? `Margen del ${num(margin, 0)} %` : 'Antes de IRPF'} />
         <Tile
           label="Disponible tras impuestos"
           value={accounts.length ? money(available, 'EUR', { decimals: 0 }) : '—'}
           hint={accounts.length ? `Saldo ${money(d.balance, 'EUR', { decimals: 0 })} − impuestos ${money(d.taxDue, 'EUR', { decimals: 0 })}` : 'Añade tus cuentas en Tesorería'}
           tone={accounts.length && available < 0 ? 'danger' : undefined}
           onClick={() => nav('/tesoreria')}
+          icon={<Wallet />}
+          iconTone="neutral"
         />
       </div>
 
@@ -281,14 +284,14 @@ export default function Dashboard() {
           <CardHeader
             title="Pendiente de cobro"
             subtitle={d.receivables.length ? `${money(d.receivableTotal)} en ${d.receivables.length} documentos` : undefined}
-            action={<Button variant="ghost" size="sm" onClick={() => nav('/facturas')}>Facturas</Button>}
+            action={<Button variant="ghost" size="sm" onClick={() => nav('/facturas')}>Ingresos</Button>}
           />
           {d.receivables.length ? (
             <ul className="divide-y divide-border-soft border-t border-border-soft">
               {d.receivables.slice(0, 7).map(({ doc, pay, c }) => (
                 <li key={doc.id}>
-                  <Link to={doc.doc_type === 'royalty' ? `/ingresos?ver=${doc.id}` : `/ventas/${doc.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
-                    <FileText className="size-4 shrink-0 text-faint" />
+                  <Link to={doc.doc_type === 'royalty' ? `/facturas?ver=${doc.id}` : `/ventas/${doc.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
+                    <Avatar name={c?.name ?? '?'} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] font-medium">{c?.name ?? 'Sin cliente'}</div>
                       <div className="truncate text-[12px] text-faint">
@@ -379,11 +382,14 @@ export default function Dashboard() {
   )
 }
 
-function Tile({ label, value, hint, onClick, tone }: { label: string; value: string; hint?: React.ReactNode; onClick?: () => void; tone?: 'danger' }) {
+function Tile({ label, value, hint, onClick, tone, icon, iconTone = 'accent' }: { label: string; value: string; hint?: React.ReactNode; onClick?: () => void; tone?: 'danger'; icon?: React.ReactNode; iconTone?: Tone }) {
   const Comp = onClick ? 'button' : 'div'
   return (
     <Comp onClick={onClick} className={cn('card p-4 text-left', onClick && 'transition-colors hover:border-border')}>
-      <div className="text-[12px] text-muted">{label}</div>
+      <div className="flex items-center gap-2.5">
+        {icon && <IconTile icon={icon} tone={iconTone} size="sm" />}
+        <div className="text-[12px] text-muted">{label}</div>
+      </div>
       <div className={cn('mt-1 text-[26px] font-semibold tracking-tight', tone === 'danger' && 'text-danger')}>{value}</div>
       {hint && <div className="mt-0.5 text-[12px] text-faint">{hint}</div>}
     </Comp>

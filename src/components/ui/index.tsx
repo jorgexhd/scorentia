@@ -416,13 +416,50 @@ export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-raised px-1 text-[11px] text-faint font-sans">{children}</kbd>
 }
 
-export function PageHeader({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
+/* ───────────── Piezas ilustrativas ───────────── */
+
+const tileClass: Record<Tone, string> = {
+  neutral: 'from-raised to-hover text-muted ring-border-soft',
+  success: 'from-success-soft to-success/5 text-success ring-success/15',
+  warning: 'from-warning-soft to-warning/5 text-warning ring-warning/15',
+  danger: 'from-danger-soft to-danger/5 text-danger ring-danger/15',
+  info: 'from-info-soft to-info/5 text-info ring-info/15',
+  accent: 'from-accent-soft to-accent/5 text-accent ring-accent/15',
+}
+
+/** Icono en un cuadrado redondeado con degradado suave, al estilo de los iconos de app. */
+export function IconTile({ icon, tone = 'accent', size = 'md', className }: { icon: ReactNode; tone?: Tone; size?: 'sm' | 'md' | 'lg'; className?: string }) {
+  const s = { sm: 'size-7 rounded-lg [&>svg]:size-3.5', md: 'size-9 rounded-[10px] [&>svg]:size-[18px]', lg: 'size-12 rounded-[14px] [&>svg]:size-6' }[size]
+  return <span className={cn('inline-flex shrink-0 items-center justify-center bg-gradient-to-br ring-1 ring-inset', tileClass[tone], s, className)}>{icon}</span>
+}
+
+const AVATAR_TONES: Tone[] = ['accent', 'info', 'neutral', 'success']
+
+/** Iniciales de un contacto con un color estable (siempre el mismo para el mismo nombre). */
+export function Avatar({ name, size = 'md', className }: { name: string | null | undefined; size?: 'sm' | 'md'; className?: string }) {
+  const n = (name ?? '').trim()
+  const words = n.replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean)
+  const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase()
+  let h = 0
+  for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  const tone = AVATAR_TONES[h % AVATAR_TONES.length]
+  return (
+    <span className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-tight', toneClass[tone], size === 'sm' ? 'size-6 text-[10px]' : 'size-8 text-[11px]', className)} aria-hidden>
+      {initials}
+    </span>
+  )
+}
+
+export function PageHeader({ title, subtitle, actions, children, icon, tone = 'accent' }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode; icon?: ReactNode; tone?: Tone }) {
   return (
     <div className="mb-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-[26px] md:text-[30px] font-semibold tracking-tight leading-tight">{title}</h1>
-          {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
+        <div className="flex min-w-0 items-center gap-3.5">
+          {icon && <IconTile icon={icon} tone={tone} size="lg" className="hidden sm:inline-flex" />}
+          <div className="min-w-0">
+            <h1 className="text-[26px] md:text-[30px] font-semibold tracking-tight leading-tight">{title}</h1>
+            {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
+          </div>
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
@@ -431,13 +468,39 @@ export function PageHeader({ title, subtitle, actions, children }: { title: Reac
   )
 }
 
-export function Stat({ label, value, hint, tone, onClick, className }: { label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: Tone; onClick?: () => void; className?: string }) {
+export function Stat({
+  label,
+  value,
+  hint,
+  tone,
+  onClick,
+  className,
+  icon,
+  iconTone = 'accent',
+  children,
+}: {
+  label: ReactNode
+  value: ReactNode
+  hint?: ReactNode
+  tone?: Tone
+  onClick?: () => void
+  className?: string
+  /** Icono ilustrativo arriba a la derecha. */
+  icon?: ReactNode
+  iconTone?: Tone
+  /** Pieza visual debajo (barra de progreso, minigráfico…). */
+  children?: ReactNode
+}) {
   const Comp = onClick ? 'button' : 'div'
   return (
     <Comp onClick={onClick} className={cn('card p-4 text-left flex flex-col gap-1 min-w-0', onClick && 'hover:border-border transition-colors duration-150', className)}>
-      <span className="text-[12px] text-muted">{label}</span>
+      <span className="flex items-start justify-between gap-2">
+        <span className="text-[12px] text-muted">{label}</span>
+        {icon && <IconTile icon={icon} tone={iconTone} size="sm" className="-mt-0.5 -mr-0.5" />}
+      </span>
       <span className="text-[22px] md:text-[24px] font-semibold tracking-tight amount truncate">{value}</span>
       {hint && <span className={cn('text-[12px] truncate', tone ? toneText[tone] : 'text-faint')}>{hint}</span>}
+      {children}
     </Comp>
   )
 }

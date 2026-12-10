@@ -98,7 +98,7 @@ export default function Advisor() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader icon={<Sparkles />} tone="accent"
         title="Asesor IA"
         subtitle="Analiza tu situación, te dice qué te conviene y vigila el BOE"
         actions={
