@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Download, Eye, FileAudio, FileText, File as FileIcon, Image as ImageIcon, Pause, Play, Trash2, Upload, MoreHorizontal, Pencil } from 'lucide-react'
+import { Download, Eye, FileAudio, FileText, File as FileIcon, Image as ImageIcon, ImagePlus, Pause, Play, Trash2, Upload, MoreHorizontal, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import { db, storagePath } from '@/lib/db'
 import { cn, fileSize, fmtDate } from '@/lib/format'
@@ -277,6 +277,74 @@ export function AudioPlayer({ file, className }: { file: FileRow; className?: st
         />
       )}
     </div>
+  )
+}
+
+/* ───────────── Portada ───────────── */
+
+/** URL (firmada) de un archivo guardado. */
+export function useFileUrl(path: string | null | undefined) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    setUrl(null)
+    if (path)
+      db.storage
+        .url(path)
+        .then((u) => alive && setUrl(u))
+        .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [path])
+  return url
+}
+
+const COVER_SIZE = { sm: 'size-10 rounded-md', md: 'size-16 rounded-[12px]', lg: 'aspect-square w-full rounded-card' }
+
+/** Portada del proyecto: la imagen o un hueco para subirla. Al subir otra, sustituye a la anterior. */
+export function CoverSlot({ projectId, covers, size = 'md', editable = true, className }: { projectId: string; covers: FileRow[]; size?: keyof typeof COVER_SIZE; editable?: boolean; className?: string }) {
+  const { upload } = useFileActions()
+  const m = useMutations('files')
+  const input = useRef<HTMLInputElement>(null)
+  const cover = [...covers].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))[0]
+  const url = useFileUrl(cover?.path)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    const row = await upload(f, { entity_type: 'project', entity_id: projectId, project_id: projectId, kind: 'cover' })
+    if (!row) return
+    for (const old of covers) {
+      await db.storage.remove([old.path]).catch(() => {})
+      await m.remove(old.id).catch(() => {})
+    }
+  }
+  const box = cn('relative shrink-0 overflow-hidden border border-border-soft bg-raised', COVER_SIZE[size], className)
+  if (!editable)
+    return <span className={box}>{url ? <img src={url} alt="" className="size-full object-cover" /> : <ImageIcon className="absolute inset-0 m-auto size-4 text-faint" />}</span>
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          input.current?.click()
+        }}
+        className={cn(box, 'group', !cover && 'border-dashed hover:border-border')}
+        title={cover ? 'Cambiar la portada' : 'Añadir portada'}
+        aria-label={cover ? 'Cambiar la portada' : 'Añadir portada'}
+      >
+        {url ? (
+          <img src={url} alt="Portada" className="size-full object-cover" />
+        ) : (
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-faint group-hover:text-text">
+            <ImagePlus className={size === 'lg' ? 'size-6' : 'size-4'} />
+            {size === 'lg' && <span className="text-[12px]">Añadir portada</span>}
+          </span>
+        )}
+        {cover && <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100"><ImagePlus className="size-4" /></span>}
+      </button>
+      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
+    </>
   )
 }
 

@@ -10,6 +10,9 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 - **Plantillas de flujo comunes**: defines una vez los estados detallados (Brief recibido, Composición, Mezcla, Cambios solicitados, Enviado al cliente…) y a qué etapa general pertenece cada uno. Al cambiar el estado de un cue, el proyecto se coloca solo en la etapa que corresponde. Se editan en *Ajustes → Flujo de trabajo*.
 - Por cada cue: **versiones de audio** (v1, v2, v3… con reproductor y forma de onda, notas y feedback), **briefs en PDF**, stems y referencias, BPM, tonalidad, duración, fee, ISRC/ISWC y actividad.
 - Alta rápida de varios cues pegando una lista.
+- **Feedback por puntos**: pegas lo que te manda el publisher y se parte en puntos que vas marcando como hechos (lo tachado con `~~ ~~` entra ya hecho).
+- Pestaña **Brief** en cada proyecto con el texto del brief, la portada del álbum y el documento original.
+- **Importar de Trello** (*Proyectos → Importar de Trello*, con el JSON exportado del tablero): cada lista es un proyecto, la tarjeta «Brief» da la descripción, la entrega y la tarifa, y el resto de tarjetas son las canciones con su estado (etiquetas) y su feedback (comentarios). Las listas y tarjetas archivadas y los adjuntos no se importan. Reimportar el mismo tablero no duplica nada.
 
 **Finanzas (como Holded)**
 - Facturas, rectificativas, presupuestos y proformas con numeración correlativa, PDF bilingüe (es/en), varias divisas con cambio automático (BCE) y las menciones legales según el cliente (UE con inversión del sujeto pasivo, fuera de la UE no sujeta).

@@ -243,9 +243,24 @@ export interface Item extends BaseRow {
   iswc: string | null
   tags: string[]
   completed_at: string | null
+  /** Rondas de feedback del cliente/publisher, con sus puntos marcables. */
+  feedback?: FeedbackRound[] | null
 }
 
-export type FileKind = 'brief' | 'version' | 'stem' | 'reference' | 'contract' | 'receipt' | 'statement' | 'other'
+export interface FeedbackPoint {
+  id: string
+  text: string
+  done: boolean
+}
+
+export interface FeedbackRound {
+  id: string
+  /** Fecha (ISO) en que llegó el feedback. */
+  date: string
+  points: FeedbackPoint[]
+}
+
+export type FileKind = 'brief' | 'cover' | 'version' | 'stem' | 'reference' | 'contract' | 'receipt' | 'statement' | 'other'
 export type EntityType = 'project' | 'item' | 'invoice' | 'expense' | 'contact' | 'settings' | 'payroll'
 
 export interface FileRow extends BaseRow {
@@ -464,7 +479,7 @@ export const TABLE_COLUMNS: Record<TableName, readonly string[]> = {
   ],
   items: [
     ...base, 'project_id', 'status_id', 'title', 'number', 'position', 'due_date', 'duration', 'bpm', 'musical_key',
-    'fee', 'notes', 'isrc', 'iswc', 'tags', 'completed_at',
+    'fee', 'notes', 'isrc', 'iswc', 'tags', 'completed_at', 'feedback',
   ],
   files: [...base, 'entity_type', 'entity_id', 'project_id', 'kind', 'name', 'path', 'mime', 'size', 'version', 'notes'],
   activity: [...base, 'project_id', 'item_id', 'entity_type', 'entity_id', 'message'],

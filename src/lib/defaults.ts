@@ -36,17 +36,11 @@ export const DEFAULT_EXPENSE_CATEGORIES: Category[] = [
   { id: 'otros', name: 'Otros gastos', account: '629' },
 ]
 
-export const DEFAULT_PROJECT_TYPES = [
-  'Tráiler',
-  'Serie / TV',
-  'Película',
-  'Videojuego',
-  'Publicidad',
-  'Álbum / librería',
-  'Documental',
-  'Sound design',
-  'Otro',
-]
+/** Tipos de proyecto. Además, al crear un proyecto se puede escribir otro («Otro…»). */
+export const DEFAULT_PROJECT_TYPES = ['Álbum', 'Custom']
+
+/** Lista que venía por defecto en versiones anteriores: si no se tocó, se cambia por la nueva. */
+const OLD_DEFAULT_PROJECT_TYPES = ['Tráiler', 'Serie / TV', 'Película', 'Videojuego', 'Publicidad', 'Álbum / librería', 'Documental', 'Sound design', 'Otro']
 
 export const DEFAULT_SETTINGS: SettingsData = {
   profile: {
@@ -132,7 +126,7 @@ export function mergeSettings(data: Partial<SettingsData> | null | undefined): S
     filings: { ...(d.filings ?? {}) },
     income_categories: d.income_categories?.length ? d.income_categories : DEFAULT_INCOME_CATEGORIES,
     expense_categories: d.expense_categories?.length ? d.expense_categories : DEFAULT_EXPENSE_CATEGORIES,
-    project_types: d.project_types?.length ? d.project_types : DEFAULT_PROJECT_TYPES,
+    project_types: d.project_types?.length && JSON.stringify(d.project_types) !== JSON.stringify(OLD_DEFAULT_PROJECT_TYPES) ? d.project_types : DEFAULT_PROJECT_TYPES,
   }
 }
 

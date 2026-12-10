@@ -9,7 +9,10 @@ import { projectProgress, projectStage, projectWorkflow } from '@/lib/projects'
 import type { Item, Project } from '@/lib/types'
 import { Badge, Button, Checkbox, EmptyState, PageHeader, PageSkeleton, Progress, SearchInput, Segmented, Select, Table, toneOf } from '@/components/ui'
 import { KanbanBoard } from '@/components/Kanban'
+import { CoverSlot } from '@/components/files'
+import type { FileRow } from '@/lib/types'
 import { ProjectFormModal } from '@/components/projects/ProjectForm'
+import { TrelloImport } from '@/components/projects/TrelloImport'
 
 type View = 'board' | 'list'
 
@@ -19,6 +22,7 @@ export default function Projects() {
   const { rows: projects, loading } = useRows('projects')
   const { rows: items } = useRows('items')
   const { rows: contacts } = useRows('contacts')
+  const { rows: files } = useRows('files')
   const { idx } = useWorkflowIndex()
   const m = useMutations('projects')
   const [view, setView] = useState<View>(() => (localStorage.getItem('scorentia.projects.view') as View) || 'board')
@@ -34,6 +38,11 @@ export default function Projects() {
     return map
   }, [items])
   const contactName = useMemo(() => new Map(contacts.map((c) => [c.id, c.name])), [contacts])
+  const coversByProject = useMemo(() => {
+    const map = new Map<string, FileRow[]>()
+    for (const f of files) if (f.entity_type === 'project' && f.kind === 'cover') map.set(f.entity_id, [...(map.get(f.entity_id) ?? []), f])
+    return map
+  }, [files])
 
   const enriched = useMemo(
     () =>
@@ -77,9 +86,12 @@ export default function Projects() {
         title="Proyectos"
         subtitle={`${enriched.filter((e) => !e.stage?.is_done).length} en curso · ${items.length} cues y canciones`}
         actions={
-          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
-            Nuevo proyecto
-          </Button>
+          <>
+            <TrelloImport />
+            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
+              Nuevo proyecto
+            </Button>
+          </>
         }
       />
 
@@ -138,7 +150,8 @@ export default function Projects() {
                   p.archived && 'opacity-60',
                 )}
               >
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-2.5">
+                  {coversByProject.has(p.id) && <CoverSlot projectId={p.id} covers={coversByProject.get(p.id)!} size="sm" editable={false} />}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[14px] font-semibold">{p.name}</div>
                     <div className="mt-0.5 truncate text-[12px] text-faint">{[contactName.get(p.client_id ?? ''), p.type].filter(Boolean).join(' · ') || 'Sin cliente'}</div>
@@ -183,7 +196,12 @@ export default function Projects() {
                 .map(({ p, its, stage, progress, manual }) => (
                   <tr key={p.id} className="cursor-pointer" onClick={() => nav(`/proyectos/${p.id}`)}>
                     <td className="font-medium">
-                      {p.name} {p.archived && <span className="text-faint text-[12px]">· archivado</span>}
+                      <span className="flex items-center gap-2.5">
+                        {coversByProject.has(p.id) && <CoverSlot projectId={p.id} covers={coversByProject.get(p.id)!} size="sm" editable={false} className="!size-8" />}
+                        <span>
+                          {p.name} {p.archived && <span className="text-faint text-[12px]">· archivado</span>}
+                        </span>
+                      </span>
                     </td>
                     <td className="text-muted">{contactName.get(p.client_id ?? '') ?? '—'}</td>
                     <td className="text-muted">{p.type ?? '—'}</td>

@@ -7,6 +7,9 @@ import { CURRENCIES } from '@/lib/countries'
 import { nextPosition } from '@/lib/projects'
 import type { Project } from '@/lib/types'
 import { AmountInput, Button, Input, Select, Textarea } from '../ui'
+import { cn } from '@/lib/format'
+
+const OTHER = '__otro__'
 import { Modal } from '../ui/overlay'
 import { ContactSelect } from '../ContactForm'
 
@@ -32,6 +35,16 @@ export function ProjectFormModal({ open, onOpenChange, initial, defaults }: { op
     if (open) setP(initial ?? { ...blank(), ...defaults })
   }, [open, initial])
   const set = (patch: Partial<Project>) => setP((s) => ({ ...s, ...patch }))
+  // Si el formulario se abre antes de que carguen las plantillas (enlace directo a ?nuevo=1), coge la predeterminada al llegar.
+  const defaultWf = idx.defaultWorkflow?.id
+  useEffect(() => {
+    if (open && defaultWf) setP((s) => (s.id || s.workflow_id ? s : { ...s, workflow_id: defaultWf }))
+  }, [open, defaultWf])
+  const [other, setOther] = useState(false)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setOther(false), [open])
+  const types = settings.project_types.filter((t) => t.toLowerCase() !== 'otro')
+  const typeMode = other || (p.type && !types.includes(p.type)) ? 'other' : 'list'
 
   async function save() {
     if (!p.name?.trim()) return
@@ -73,7 +86,24 @@ export function ProjectFormModal({ open, onOpenChange, initial, defaults }: { op
       >
         <Input label="Nombre" placeholder="p. ej. Trailer «Atlas» / Album Vol. 3" value={p.name ?? ''} onChange={(e) => set({ name: e.target.value })} autoFocus wrapClass="md:col-span-2" />
         <ContactSelect label="Cliente" kind="client" value={p.client_id} onChange={(id) => set({ client_id: id })} placeholder="Sin cliente" />
-        <Select label="Tipo de proyecto" value={p.type ?? ''} onChange={(e) => set({ type: e.target.value || null })} placeholder="—" options={settings.project_types.map((t) => ({ value: t, label: t }))} />
+        <div className={cn('grid gap-3', typeMode === 'other' && 'grid-cols-2')}>
+          <Select
+            label="Tipo de proyecto"
+            value={typeMode === 'other' ? OTHER : (p.type ?? '')}
+            onChange={(e) => {
+              if (e.target.value === OTHER) {
+                setOther(true)
+                set({ type: null })
+              } else {
+                setOther(false)
+                set({ type: e.target.value || null })
+              }
+            }}
+            placeholder="—"
+            options={[...types.map((t) => ({ value: t, label: t })), { value: OTHER, label: 'Otro…' }]}
+          />
+          {typeMode === 'other' && <Input label="¿Cuál?" autoFocus={other} placeholder="p. ej. Tráiler, serie…" value={p.type ?? ''} onChange={(e) => set({ type: e.target.value || null })} />}
+        </div>
         <Select
           label="Plantilla de flujo"
           value={p.workflow_id ?? ''}

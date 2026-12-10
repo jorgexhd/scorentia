@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Archive, ArchiveRestore, ChevronLeft, Clock, FileText, ListPlus, Music, MoreHorizontal, Pencil, Plus, Receipt, Trash2, Wand2, FileSignature, Paperclip } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronLeft, Clock, FileText, ListPlus, MessageSquareText, Music, MoreHorizontal, Pencil, Plus, Receipt, Trash2, Wand2, FileSignature, Paperclip } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useWorkflowIndex } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
@@ -13,12 +13,14 @@ import type { FileKind, FileRow, Item } from '@/lib/types'
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Progress, Segmented, Select, Stat, Table, Tabs, Textarea, toneOf } from '@/components/ui'
 import { Menu, Modal, useConfirm } from '@/components/ui/overlay'
 import { KanbanBoard } from '@/components/Kanban'
-import { DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
+import { CoverSlot, DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
+import { feedbackCounts } from '@/lib/feedback'
+import { Markdown } from '@/components/Markdown'
 import { ItemDrawer } from '@/components/projects/ItemDrawer'
 import { useItemActions } from '@/components/projects/itemActions'
 import { ProjectFormModal } from '@/components/projects/ProjectForm'
 
-type Tab = 'board' | 'list' | 'files' | 'finance' | 'activity'
+type Tab = 'board' | 'brief' | 'list' | 'files' | 'finance' | 'activity'
 
 export default function ProjectDetail() {
   const { id } = useParams()
@@ -67,6 +69,8 @@ export default function ProjectDetail() {
   const { stage, manual } = projectStage(project, items, idx)
   const progress = projectProgress(items, wf, idx)
   const client = contacts.find((c) => c.id === project.client_id)
+  const covers = files.filter((f) => f.entity_type === 'project' && f.entity_id === project.id && f.kind === 'cover')
+  const feedbackPending = items.reduce((s, i) => s + feedbackCounts(i).pending, 0)
   const statusesOfWf = actions.statuses
   const openItem = items.find((i) => i.id === openCue)
   const setCue = (cueId: string | null) => {
@@ -108,7 +112,9 @@ export default function ProjectDetail() {
         <ChevronLeft className="size-4" /> Proyectos
       </Link>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-4">
+          <CoverSlot projectId={project.id} covers={covers} />
+          <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[26px] md:text-[30px] font-semibold tracking-tight">{project.name}</h1>
             {stage && <Badge tone={toneOf(stage.color)}>{stage.name}</Badge>}
@@ -126,6 +132,7 @@ export default function ProjectDetail() {
             {project.type && ` · ${project.type}`}
             {wf && ` · ${wf.name}`}
           </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>
@@ -162,7 +169,10 @@ export default function ProjectDetail() {
         </div>
         <div className="card p-4">
           <div className="text-[12px] text-muted">{labelPlural}</div>
-          <div className="mt-1 text-[22px] font-semibold tabular">{items.length}</div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-[22px] font-semibold tabular">{items.length}</span>
+            {feedbackPending > 0 && <span className="text-[12px] text-warning">{feedbackPending} punto{feedbackPending === 1 ? '' : 's'} de feedback</span>}
+          </div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-faint">
             {stageCounts
               .filter((x) => x.n)
@@ -187,6 +197,7 @@ export default function ProjectDetail() {
         }}
         tabs={[
           { value: 'board', label: 'Tablero' },
+          { value: 'brief', label: 'Brief' },
           { value: 'list', label: 'Lista', count: items.length },
           { value: 'files', label: 'Archivos', count: files.filter((f) => f.project_id === project.id).length },
           { value: 'finance', label: 'Finanzas' },
@@ -273,6 +284,7 @@ export default function ProjectDetail() {
                 <th>Entrega</th>
                 <th>Duración</th>
                 <th className="num">Versiones</th>
+                <th className="num">Feedback</th>
                 <th className="num">Fee</th>
               </tr>
             </thead>
@@ -299,6 +311,9 @@ export default function ProjectDetail() {
                     <td className="text-muted whitespace-nowrap">{i.due_date ? fmtShort(i.due_date) : '—'}</td>
                     <td className="text-muted tabular">{i.duration ?? '—'}</td>
                     <td className="num">{versions.length ? `v${Math.max(...versions.map((v) => v.version ?? 1))}` : '—'}</td>
+                    <td className="num">
+                      <FeedbackChip item={i} empty="—" />
+                    </td>
                     <td className="num">{i.fee ? money(i.fee, project.currency) : '—'}</td>
                   </tr>
                 )
@@ -309,6 +324,7 @@ export default function ProjectDetail() {
         </Card>
       )}
 
+      {tab === 'brief' && <ProjectBrief projectId={project.id} description={project.description} covers={covers} onSave={(description) => pm.update(project.id, { description })} />}
       {tab === 'files' && <ProjectFiles projectId={project.id} items={items} />}
       {tab === 'finance' && <ProjectFinance projectId={project.id} budget={project.budget} currency={project.currency} items={items} />}
       {tab === 'activity' && (
@@ -367,7 +383,7 @@ function ItemCard({ item, files, showStatus, dragging, onOpen, currency }: { ite
           </Badge>
         </div>
       )}
-      {(item.due_date || lastV > 0 || briefs > 0 || item.fee || item.duration) && (
+      {(item.due_date || lastV > 0 || briefs > 0 || item.fee || item.duration || feedbackCounts(item).total > 0) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
           {item.due_date && <span className={cn(due !== null && due < 0 && !stage?.is_done && 'text-danger', due !== null && due >= 0 && due <= 2 && !stage?.is_done && 'text-warning')}>{fmtShort(item.due_date)}</span>}
           {item.duration && <span className="tabular">{item.duration}</span>}
@@ -382,6 +398,7 @@ function ItemCard({ item, files, showStatus, dragging, onOpen, currency }: { ite
               {briefs}
             </span>
           )}
+          <FeedbackChip item={item} />
           {item.fee ? <span className="ml-auto tabular">{money(item.fee, currency, { decimals: 0 })}</span> : null}
         </div>
       )}
@@ -592,6 +609,88 @@ function ProjectFinance({ projectId, budget, currency, items }: { projectId: str
           )}
         </Card>
       </div>
+    </div>
+  )
+}
+
+/** Puntos de feedback: pendientes en ámbar o todo hecho. */
+function FeedbackChip({ item, empty = null }: { item: Item; empty?: ReactNode }) {
+  const { total, pending } = feedbackCounts(item)
+  if (!total) return <>{empty}</>
+  return (
+    <span className={cn('inline-flex items-center gap-1 tabular', pending ? 'text-warning' : 'text-success')} title={pending ? `${pending} de ${total} puntos de feedback pendientes` : 'Feedback hecho'}>
+      <MessageSquareText className="size-3" />
+      {pending ? `${pending}/${total}` : total}
+    </span>
+  )
+}
+
+function ProjectBrief({ projectId, description, covers, onSave }: { projectId: string; description: string | null; covers: FileRow[]; onSave: (d: string | null) => void }) {
+  const { rows: files } = useRows('files')
+  const { upload } = useFileActions()
+  const [preview, setPreview] = useState<FileRow | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(description ?? '')
+  const docs = files.filter((f) => f.entity_type === 'project' && f.entity_id === projectId && f.kind === 'brief')
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <Card>
+        <CardHeader
+          title="Brief"
+          subtitle="Lo que pide el publisher: estilo, referencias, duración, entrega…"
+          action={
+            editing ? (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  onSave(draft.trim() || null)
+                  setEditing(false)
+                }}
+              >
+                Guardar
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                icon={<Pencil className="size-3.5" />}
+                onClick={() => {
+                  setDraft(description ?? '')
+                  setEditing(true)
+                }}
+              >
+                Editar
+              </Button>
+            )
+          }
+        />
+        <div className="px-4 pb-4">
+          {editing ? (
+            <Textarea autoFocus rows={16} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Pega aquí el brief" />
+          ) : description ? (
+            <Markdown text={description} breaks className="[overflow-wrap:anywhere]" />
+          ) : (
+            <p className="py-6 text-center text-[13px] text-faint">Sin brief todavía. Pulsa «Editar» para pegarlo o sube el documento.</p>
+          )}
+        </div>
+      </Card>
+      <div className="space-y-5">
+        <Card className="p-4">
+          <div className="mb-3 text-[13px] font-semibold">Portada</div>
+          <CoverSlot projectId={projectId} covers={covers} size="lg" />
+          <p className="mt-2 text-[12px] text-faint">Cuando salga el álbum, súbela para reconocerlo de un vistazo.</p>
+        </Card>
+        <Card className="p-4">
+          <div className="mb-3 text-[13px] font-semibold">Documento del brief</div>
+          <div className="space-y-2">
+            {docs.map((f) => (
+              <FileLine key={f.id} file={f} onPreview={setPreview} />
+            ))}
+            <DropZone compact accept="application/pdf,image/*,.pdf,.doc,.docx,.txt" label="Añadir brief" hint="PDF, imagen o documento" onFiles={(fs) => fs.forEach((f) => upload(f, { entity_type: 'project', entity_id: projectId, project_id: projectId, kind: 'brief' }))} />
+          </div>
+        </Card>
+      </div>
+      <FilePreview file={preview} onClose={() => setPreview(null)} />
     </div>
   )
 }

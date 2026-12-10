@@ -50,6 +50,7 @@ export const EXPENSE_REGIME: Record<ExpenseRegime, { label: string; hint: string
 
 export const FILE_KIND: Record<FileKind, string> = {
   brief: 'Brief',
+  cover: 'Portada',
   version: 'Versión',
   stem: 'Stems',
   reference: 'Referencia',

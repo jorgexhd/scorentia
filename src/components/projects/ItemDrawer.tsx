@@ -8,6 +8,8 @@ import { AmountInput, Button, Input, Select, Textarea } from '../ui'
 import { Drawer } from '../ui/overlay'
 import { DropZone, FileLine, FilePreview, useFileActions, VersionCard } from '../files'
 import { useItemActions } from './itemActions'
+import { FeedbackSection } from './Feedback'
+import { feedbackOf } from '@/lib/feedback'
 
 const MUSICAL_KEYS = ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'].flatMap((k) => [`${k} maj`, `${k} min`])
 
@@ -96,6 +98,8 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
         </div>
 
         <Textarea label="Notas" placeholder="Referencias, instrumentación, timecodes, indicaciones del director…" value={draft.notes ?? ''} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} onBlur={blurSave('notes')} rows={4} />
+
+        <FeedbackSection rounds={feedbackOf(draft)} onChange={(feedback) => save({ feedback })} />
 
         <Section title="Versiones" icon={<Music />} count={versions.length}>
           <DropZone

@@ -13,7 +13,7 @@ export const supabase: SupabaseClient | null = supabaseConfigured
 const BUCKET = 'files'
 
 /** Columnas obligatorias con valor por defecto: un null explícito las rompería. */
-const NOT_NULL_EMPTY: Record<string, () => unknown> = { meta: () => ({}), tags: () => [], lines: () => [] }
+const NOT_NULL_EMPTY: Record<string, () => unknown> = { meta: () => ({}), tags: () => [], lines: () => [], feedback: () => [] }
 
 /** Solo columnas conocidas; '' → null para no romper fechas / números. */
 function clean(table: TableName, row: Record<string, any>) {

@@ -126,6 +126,7 @@ create table if not exists public.items (
   iswc text,
   tags text[] not null default '{}',
   completed_at timestamptz,
+  feedback jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -281,6 +282,7 @@ create table if not exists public.movements (
 -- (si ya tenías la base de datos creada, esto las añade sin tocar tus datos)
 alter table public.expenses add column if not exists meta jsonb not null default '{}'::jsonb;
 alter table public.movements add column if not exists payroll_id uuid references public.payrolls(id) on delete cascade;
+alter table public.items add column if not exists feedback jsonb not null default '[]'::jsonb;
 
 -- ───────────── Índices ─────────────
 create index if not exists items_project_idx on public.items(project_id);
