@@ -12,6 +12,9 @@ export const supabase: SupabaseClient | null = supabaseConfigured
 
 const BUCKET = 'files'
 
+/** Columnas obligatorias con valor por defecto: un null explícito las rompería. */
+const NOT_NULL_EMPTY: Record<string, () => unknown> = { meta: () => ({}), tags: () => [], lines: () => [] }
+
 /** Solo columnas conocidas; '' → null para no romper fechas / números. */
 function clean(table: TableName, row: Record<string, any>) {
   const out: Record<string, any> = {}
@@ -20,6 +23,7 @@ function clean(table: TableName, row: Record<string, any>) {
     if (col === 'user_id' || col === 'created_at' || col === 'updated_at') continue
     const v = row[col]
     out[col] = v === '' || v === undefined ? null : v
+    if (out[col] === null && NOT_NULL_EMPTY[col]) out[col] = NOT_NULL_EMPTY[col]()
   }
   return out
 }

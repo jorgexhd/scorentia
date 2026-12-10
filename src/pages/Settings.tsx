@@ -621,9 +621,18 @@ function MigrationImport() {
     try {
       const r = await runMigration(loaded.parsed, setProgress)
       const n = Object.values(r.inserted).reduce((a, b) => a + (b ?? 0), 0)
-      toast.success('Datos importados', {
-        description: `${n} registro${n === 1 ? '' : 's'} y ${r.files} archivo${r.files === 1 ? '' : 's'}.${r.failedFiles.length ? ` No se han podido subir: ${r.failedFiles.slice(0, 3).join(', ')}${r.failedFiles.length > 3 ? '…' : ''}` : ''}`,
-        duration: 10000,
+      const parts = [`${n} registro${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'}`]
+      if (r.replaced) parts.push(`${r.replaced} corregido${r.replaced === 1 ? '' : 's'}`)
+      if (r.removed) parts.push(`${r.removed} eliminado${r.removed === 1 ? '' : 's'}`)
+      parts.push(`${r.files} archivo${r.files === 1 ? '' : 's'}`)
+      const problems = [
+        r.failedRows.length ? `${r.failedRows.length} registro${r.failedRows.length === 1 ? '' : 's'} rechazado${r.failedRows.length === 1 ? '' : 's'} (${r.failedRows[0].error})` : '',
+        r.failedFiles.length ? `no se han podido subir ${r.failedFiles.length} archivo${r.failedFiles.length === 1 ? '' : 's'}` : '',
+      ].filter(Boolean)
+      if (r.failedRows.length) console.table(r.failedRows)
+      ;(problems.length ? toast.warning : toast.success)(problems.length ? 'Importado con avisos' : 'Datos importados', {
+        description: `${parts.join(', ')}.${problems.length ? ` Ojo: ${problems.join('; ')}. Puedes volver a importar el paquete para reintentarlo.` : ''}`,
+        duration: problems.length ? 20000 : 10000,
       })
       setLoaded(null)
     } catch (e) {
@@ -636,7 +645,7 @@ function MigrationImport() {
   }
 
   const plan = loaded?.plan
-  const nothing = plan && plan.tables.every((t) => t.fresh === 0) && plan.files.fresh === 0 && plan.settings.length === 0
+  const nothing = plan && plan.tables.every((t) => t.fresh === 0 && t.replaced === 0 && t.removed === 0) && plan.files.fresh === 0 && plan.settings.length === 0
   return (
     <Section title="Importar datos de otro programa" subtitle="Paquete .zip preparado con tu contabilidad anterior (Holded, gestoría…) y sus PDF. Se añade a lo que ya tienes; si lo importas dos veces, no se duplica nada.">
       <input ref={ref} type="file" accept=".zip,application/zip,.json,application/json" className="hidden" onChange={(e) => e.target.files?.[0] && pick(e.target.files[0])} />
@@ -676,7 +685,19 @@ function MigrationImport() {
                     <td className="py-1.5">{MIGRATION_TABLE_LABEL[t.table]}</td>
                     <td className="py-1.5 text-right tabular">
                       <strong>{t.fresh}</strong> nuevos
-                      {t.fresh < t.total && <span className="text-faint"> · {t.total - t.fresh} ya estaban</span>}
+                      {t.replaced > 0 && (
+                        <>
+                          {' · '}
+                          <strong className="text-accent">{t.replaced}</strong> se corrigen
+                        </>
+                      )}
+                      {t.removed > 0 && (
+                        <>
+                          {' · '}
+                          <strong className="text-danger">{t.removed}</strong> se quitan
+                        </>
+                      )}
+                      {t.total - t.fresh - t.replaced > 0 && <span className="text-faint"> · {t.total - t.fresh - t.replaced} ya estaban</span>}
                     </td>
                   </tr>
                 ))}

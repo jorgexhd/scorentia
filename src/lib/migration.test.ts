@@ -52,4 +52,27 @@ describe('paquete de migración', () => {
     expect(data.filings['303-2025-1'].amount).toBe(5)
     expect(changes.length).toBeGreaterThan(3)
   })
+
+  it('corrige plazos existentes sin desmarcar los pagados', () => {
+    const current = structuredClone(DEFAULT_SETTINGS)
+    current.debts = [
+      { id: 'a', concept: 'Aplazamiento', date: '2027-01-20', amount: 100, paid: false },
+      { id: 'b', concept: 'Plazo', date: '2026-11-20', amount: 50, paid: true },
+    ]
+    const { data, changes } = mergeSettingsPatch(current, {
+      debts: [
+        { id: 'a', concept: 'Aplazamiento · último plazo', date: '2027-01-20', amount: 25.5, paid: false },
+        { id: 'b', concept: 'Plazo', date: '2026-11-20', amount: 50, paid: false },
+      ],
+    })
+    expect(data.debts.find((d) => d.id === 'a')).toMatchObject({ amount: 25.5, concept: 'Aplazamiento · último plazo' })
+    expect(data.debts.find((d) => d.id === 'b')?.paid).toBe(true)
+    expect(changes).toEqual(['Aplazamientos: 1 plazo corregido'])
+  })
+
+  it('no anuncia cambios de ajustes que ya están aplicados', () => {
+    const current = structuredClone(DEFAULT_SETTINGS)
+    const { changes } = mergeSettingsPatch(current, { taxes: { ...current.taxes }, reta: { ...current.reta } })
+    expect(changes).toEqual([])
+  })
 })
