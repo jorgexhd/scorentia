@@ -377,8 +377,7 @@ export default function Expenses() {
           label="Pendiente de pago"
           value={money(totals.pending)}
           tone={totals.pending ? 'warning' : 'success'}
-          hint={totals.pending ? 'Pulsa para verlos' : 'Todo pagado'}
-          onClick={() => setState(state === 'pending' ? '' : 'pending')}
+          hint={totals.pending ? `${list.filter((x) => x.pay.state !== 'paid').length} sin pagar del todo` : 'Todo pagado'}
           icon={<Clock />}
           iconTone={totals.pending ? 'warning' : 'success'}
         />
@@ -403,18 +402,18 @@ export default function Expenses() {
                 {byCat.map(([id, v]) => {
                   const [icon, tone] = catIcon(id)
                   return (
-                    <button key={id} className="flex items-center gap-3 rounded-btn text-left" onClick={() => setCat(cat === id ? '' : id)} aria-pressed={cat === id}>
+                    <div key={id} className="flex items-center gap-3">
                       <IconTile icon={icon} tone={tone} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex justify-between gap-2 text-[13px]">
-                          <span className={cat === id ? 'truncate font-medium text-accent' : 'truncate'}>{catName.get(id) ?? id}</span>
+                          <span className="truncate">{catName.get(id) ?? id}</span>
                           <span className="amount shrink-0">{money(v, 'EUR', { decimals: 0 })}</span>
                         </div>
                         <div className="mt-1 h-1.5 rounded-full bg-raised">
                           <div className="h-full rounded-full bg-[var(--chart-1)]" style={{ width: `${(v / maxCat) * 100}%` }} />
                         </div>
                       </div>
-                    </button>
+                    </div>
                   )
                 })}
               </div>

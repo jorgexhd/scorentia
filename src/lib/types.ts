@@ -139,6 +139,12 @@ export interface Filing {
   note?: string
   /** 303 del 4T con resultado negativo: true = se pidió devolución (no se arrastra al año siguiente). */
   refund?: boolean
+  /** Resultado tal y como se presentó, con signo (negativo = a compensar o a devolver). */
+  result?: number
+  /** Casillas presentadas, por número ('01', '27', '0435'…). Mandan sobre el cálculo de la app. */
+  boxes?: Record<string, number>
+  /** Quién lo presentó (por defecto, la gestoría). */
+  by?: 'gestoria' | 'self'
 }
 
 export type RegionId = 'generic' | 'madrid' | 'cataluna' | 'andalucia' | 'valencia' | 'custom'

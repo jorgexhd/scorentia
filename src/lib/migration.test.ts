@@ -53,6 +53,16 @@ describe('paquete de migración', () => {
     expect(changes.length).toBeGreaterThan(3)
   })
 
+  it('completa las casillas de la gestoría en modelos ya marcados sin tocar el pago', () => {
+    const current = structuredClone(DEFAULT_SETTINGS)
+    current.filings = { '130-2030-1': { filed_at: '2030-04-20', amount: 10, movement_id: 'm1' } }
+    const { data, changes } = mergeSettingsPatch(current, {
+      filings: { '130-2030-1': { filed_at: '2030-04-01', amount: 99, movement_id: null, by: 'gestoria', result: 10, boxes: { '01': 100, '19': 10 } } },
+    })
+    expect(data.filings['130-2030-1']).toMatchObject({ filed_at: '2030-04-20', amount: 10, movement_id: 'm1', by: 'gestoria', result: 10, boxes: { '01': 100, '19': 10 } })
+    expect(changes.some((c) => c.includes('Casillas'))).toBe(true)
+  })
+
   it('corrige plazos existentes sin desmarcar los pagados', () => {
     const current = structuredClone(DEFAULT_SETTINGS)
     current.debts = [

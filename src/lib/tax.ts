@@ -1,6 +1,7 @@
 // Motor fiscal de scorentia. (autónomo en estimación directa simplificada, España).
 // Todos los cálculos son orientativos y se basan en los registros introducidos.
 import { countryZone } from './countries'
+import { pendingAfter303 } from './filings'
 import { round2 } from './format'
 import { rentaCalc, workIncome, type RentaResult } from './irpf'
 import type { AssetType, Contact, DocLine, Expense, Movement, Payroll, SalesDoc, SettingsData } from './types'
@@ -363,8 +364,10 @@ function firstDataYear(ctx: FinanceCtx) {
 export function carryIn303(ctx: FinanceCtx, year: number) {
   const prev = year - 1
   if (prev < firstDataYear(ctx)) return 0
-  if (ctx.settings.filings?.[`303-${prev}-4`]?.refund) return 0
-  return model303(ctx, prev, 4).pendienteCompensar
+  const filed = ctx.settings.filings?.[`303-${prev}-4`]
+  if (filed?.refund) return 0
+  // Lo que presentó la gestoría manda sobre el cálculo
+  return pendingAfter303(filed) ?? model303(ctx, prev, 4).pendienteCompensar
 }
 
 /** 303 con compensación de cuotas negativas de trimestres anteriores (también del año anterior). */
@@ -390,6 +393,11 @@ export function model303(ctx: FinanceCtx, year: number, q: Quarter): Model303 {
       final = raw.resultado
     }
     out = { ...raw, compensadoAnterior: compensado, pendienteCompensar: pending, resultadoFinal: round2(final) }
+    // Trimestres ya presentados: lo que queda por compensar es lo que dijo la gestoría
+    if (i < q) {
+      const filed = pendingAfter303(ctx.settings.filings?.[`303-${year}-${i}`])
+      if (filed != null) pending = filed
+    }
   }
   cache.set(key, out!)
   return out!
@@ -489,7 +497,8 @@ export function model130(ctx: FinanceCtx, year: number, q: Quarter): Model130 {
     }
     // Casilla 05: lo ingresado en trimestres anteriores; si ya se presentó, cuenta lo presentado
     const filed = i < q ? ctx.settings.filings?.[`130-${year}-${i}`] : undefined
-    if (filed) anteriores += Math.max(0, Number(filed.amount) || 0)
+    if (filed?.boxes?.['07'] != null) anteriores = Number(filed.boxes['05'] ?? anteriores) + Math.max(0, Number(filed.boxes['07']))
+    else if (filed) anteriores += Math.max(0, Number(filed.amount) || 0)
     else if (r07 > 0) anteriores += r07
   }
   return result!

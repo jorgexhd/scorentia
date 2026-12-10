@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertCircle, CalendarClock, Check, CheckCircle2, HandCoins, Info, Landmark, Lightbulb, PiggyBank, Plus, TrendingUp, Trash2, UserRound } from 'lucide-react'
+import { AlertCircle, Building2, CalendarClock, Check, CheckCircle2, HandCoins, Info, Landmark, Lightbulb, PiggyBank, Plus, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { buildAdvice, type Advice } from '@/lib/advice'
 import { forecastYear, type PaymentStatus } from '@/lib/forecast'
 import { reserveYear } from '@/lib/reserve'
 import { ReserveCard } from '@/components/finance/ReserveCard'
+import { FiledTag } from '@/components/finance/FilingCompare'
+import { filingResult } from '@/lib/filings'
 import { cn, fmtDate, money, num, todayISO } from '@/lib/format'
 import { nextBaseChangeDate } from '@/lib/reta'
 import { uid } from '@/lib/db'
@@ -48,6 +50,7 @@ export default function Forecast() {
 
   const r = f.renta
   const reta = f.reta
+  const rentaFiled = settings.filings[`100-${year}`] ? filingResult('100', settings.filings[`100-${year}`]) : null
   const set = (p: Partial<SettingsData['forecast']>) => setAssumptions((a) => ({ ...a, ...p }))
   const basisText =
     f.method === 'registered'
@@ -159,14 +162,18 @@ export default function Forecast() {
                     <td>
                       <span className="flex items-center gap-2">
                         {q.q}T
-                        <span className="text-[11px] text-faint">{q.status === 'past' ? 'cerrado' : q.status === 'current' ? 'en curso' : 'previsto'}</span>
+                        {q.filed.by ? (
+                          <FiledTag by={q.filed.by} title="Las cifras resaltadas salen del modelo presentado" />
+                        ) : (
+                          <span className="text-[11px] text-faint">{q.status === 'past' ? 'cerrado' : q.status === 'current' ? 'en curso' : 'previsto'}</span>
+                        )}
                       </span>
                     </td>
-                    <td className="num">{money(q.totals.ingresos)}</td>
-                    <td className="num text-muted">{money(q.totals.gastos)}</td>
-                    <td className="num">{money(q.totals.ingresos - q.totals.gastos)}</td>
-                    <td className={cn('num', q.vatFinal < 0 && 'text-success')}>{money(q.vatFinal)}</td>
-                    <td className="num">{money(q.m130)}</td>
+                    <QCell value={q.totals.ingresos} mine={q.filed.mine.ingresos} filed={q.filed.totals} by={q.filed.by} />
+                    <QCell value={q.totals.gastos} mine={q.filed.mine.gastos} filed={q.filed.totals} by={q.filed.by} muted />
+                    <QCell value={q.totals.ingresos - q.totals.gastos} mine={q.filed.mine.ingresos - q.filed.mine.gastos} filed={q.filed.totals} by={q.filed.by} />
+                    <QCell value={q.vatFinal} mine={q.filed.mine.vatFinal} filed={q.filed.vat} by={q.filed.by} signed />
+                    <QCell value={q.m130} mine={q.filed.mine.m130} filed={q.filed.m130} by={q.filed.by} />
                   </tr>
                 ))}
               </tbody>
@@ -181,11 +188,28 @@ export default function Forecast() {
                 </tr>
               </tfoot>
             </Table>
+            {f.quarters.some((q) => q.filed.by) && (
+              <p className="flex items-start gap-1.5 px-4 pt-3 text-[12px] text-faint">
+                <Building2 className="mt-0.5 size-3.5 shrink-0 text-accent" />
+                <span>
+                  Las cifras resaltadas son las del modelo presentado (gestoría): mandan sobre tu estimación y son las que se usan para la renta. Debajo, en gris, tu cálculo cuando no coincide. Los ingresos y gastos salen del 130 acumulado, sin la provisión de difícil justificación.
+                </span>
+              </p>
+            )}
             {f.usesQuotaFromSettings && <p className="px-4 pb-3 text-[12px] text-faint">Incluye tu cuota de autónomos de Ajustes como gasto, porque no hay gastos registrados en «Cuota de autónomos».</p>}
           </Card>
 
           <Card>
             <CardHeader title={`Renta ${year} prevista`} subtitle={`Con la proyección a 31 de diciembre · escala ${r.regionLabel}`} />
+            {rentaFiled != null && (
+              <div className="mx-4 mb-3 flex items-center gap-2 rounded-card bg-accent-soft/50 px-3 py-2 text-[13px]">
+                <Building2 className="size-4 shrink-0 text-accent" />
+                <span className="min-w-0 flex-1">
+                  {settings.filings[`100-${year}`]?.by === 'self' ? 'Presentada por ti' : 'Presentada por la gestoría'}: <strong className="amount">{money(rentaFiled)}</strong> {rentaFiled >= 0 ? 'a pagar' : 'a devolver'}
+                  {Math.abs(rentaFiled - r.resultado) > 0.01 && <span className="text-faint"> · tu estimación {money(r.resultado)}</span>}
+                </span>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-x-8 px-4 pb-4 md:grid-cols-2">
               <div>
                 <Line label="Rendimiento de la actividad" value={r.actividad.rendimiento} />
@@ -450,5 +474,16 @@ export function AdviceCard({ a, onLink }: { a: Advice; onLink?: (to: string) => 
         </div>
       </div>
     </div>
+  )
+}
+
+/** Celda de la proyección: resalta lo que sale del modelo presentado y deja tu cálculo debajo. */
+function QCell({ value, mine, filed, by, muted, signed }: { value: number; mine: number; filed: boolean; by: 'gestoria' | 'self' | null; muted?: boolean; signed?: boolean }) {
+  const differs = filed && Math.abs(value - mine) > 0.01
+  return (
+    <td className={cn('num', filed && 'bg-accent-soft/40', muted && !filed && 'text-muted', signed && value < 0 && 'text-success')} title={filed ? `${by === 'self' ? 'Presentado por ti' : 'Presentado por la gestoría'}${differs ? ` · tu cálculo ${money(mine)}` : ' · coincide con tu cálculo'}` : undefined}>
+      <span className={cn(filed && 'font-semibold')}>{money(value)}</span>
+      {differs && <span className="block text-[11px] font-normal text-faint">tú {money(mine)}</span>}
+    </td>
   )
 }

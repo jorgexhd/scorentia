@@ -6,7 +6,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { db, storagePath } from './db'
 import { applyHome } from './home'
 import { mergeSettings } from './defaults'
-import type { EntityType, Expense, FileKind, SettingsData, TableName } from './types'
+import type { EntityType, Expense, FileKind, Filing, SettingsData, TableName } from './types'
 
 export const MIGRATION_TABLES = ['contacts', 'sales_docs', 'expenses', 'payrolls', 'movements'] as const
 export type MigrationTable = (typeof MIGRATION_TABLES)[number]
@@ -151,13 +151,28 @@ export function mergeSettingsPatch(current: SettingsData, patch: Partial<Setting
     if (fixed) changes.push(`Aplazamientos: ${fixed} plazo${fixed === 1 ? '' : 's'} corregido${fixed === 1 ? '' : 's'}`)
   }
   if (patch.filings) {
+    // Los modelos ya marcados se respetan (fecha, pago, movimiento); solo se completan
+    // las casillas presentadas, el resultado y quién lo presentó si aún no estaban.
     let n = 0
+    let boxes = 0
     for (const [k, f] of Object.entries(patch.filings)) {
-      if (data.filings[k]) continue
-      data.filings[k] = f
-      n++
+      const cur = data.filings[k]
+      if (!cur) {
+        data.filings[k] = f
+        n++
+        continue
+      }
+      const add: Partial<Filing> = {}
+      if (f.boxes && Object.keys(f.boxes).length && !(cur.boxes && Object.keys(cur.boxes).length)) add.boxes = f.boxes
+      if (f.result != null && cur.result == null) add.result = f.result
+      if (f.by && !cur.by) add.by = f.by
+      if (Object.keys(add).length) {
+        data.filings[k] = { ...cur, ...add }
+        if (add.boxes) boxes++
+      }
     }
     if (n) changes.push(`Modelos presentados: ${n}`)
+    if (boxes) changes.push(`Casillas de la gestoría añadidas a ${boxes} modelo${boxes === 1 ? '' : 's'} ya presentado${boxes === 1 ? '' : 's'}`)
   }
   if (patch.income_categories?.length || patch.expense_categories?.length) {
     const add = <T extends { id: string }>(cur: T[], extra: T[] = []) => [...cur, ...extra.filter((c) => !cur.some((x) => x.id === c.id))]

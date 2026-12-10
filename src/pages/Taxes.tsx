@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { AlertCircle, CalendarClock, Check, CircleDollarSign, Copy, Info as InfoIcon, Landmark } from 'lucide-react'
+import { AlertCircle, Building2, CalendarClock, Check, Copy, Info as InfoIcon, Landmark, UserRound } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
@@ -22,10 +22,11 @@ import {
   expenseTotals,
   type Quarter,
 } from '@/lib/tax'
-import type { Filing } from '@/lib/types'
+import { filedBy, filingResult, modelOf, myBoxes100, myBoxes130, myBoxes303, myBoxes390, myBoxesWithholding, RESULT_BOX, type FilingModel } from '@/lib/filings'
+import { CompareCtx, CompareHeader, ExtraBoxes, FiledBanner, FilingModal, useCompare, whoLabel, type Compare, type FilingTarget } from '@/components/finance/FilingCompare'
 import { workIncome } from '@/lib/irpf'
-import { AmountInput, Badge, Button, Card, CardHeader, EmptyState, Input, PageHeader, PageSkeleton, Segmented, Select, Stat, Table, Tabs } from '@/components/ui'
-import { Modal, useConfirm } from '@/components/ui/overlay'
+import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, PageSkeleton, Select, Segmented, Stat, Table, Tabs } from '@/components/ui'
+import { useConfirm } from '@/components/ui/overlay'
 
 type Tab = 'summary' | '303' | '130' | 'ret' | '349' | '347' | '390' | 'renta' | 'calendar'
 
@@ -47,17 +48,30 @@ function copy(v: number) {
 }
 
 function Casilla({ n, label, value, strong, muted, hint }: { n?: string; label: ReactNode; value: number | string; strong?: boolean; muted?: boolean; hint?: ReactNode }) {
+  const c = useCompare()
   const isNum = typeof value === 'number'
+  const theirsRaw = c && n ? c.theirs[n] : undefined
+  const mineBox = c && n ? c.mine[n] : undefined
+  // Algunas filas muestran en negativo lo que en el modelo va en positivo (deducciones de la renta)
+  const sign = isNum && mineBox != null && mineBox !== 0 && (value as number) !== 0 && Math.sign(value as number) !== Math.sign(mineBox) ? -1 : 1
+  const theirs = theirsRaw != null ? Number(theirsRaw) * sign : undefined
+  const differs = theirsRaw != null && (mineBox != null ? Math.abs(mineBox - Number(theirsRaw)) > 0.01 : Math.abs(Number(theirsRaw)) > 0.005)
   return (
-    <div className={cn('group flex items-center gap-3 border-b border-border-soft px-4 py-2.5 last:border-b-0', strong && 'bg-raised/60')}>
+    <div className={cn('group flex items-center gap-2 border-b border-border-soft px-3 py-2.5 last:border-b-0 sm:gap-3 sm:px-4', strong && 'bg-raised/60', differs && 'bg-warning-soft/50')}>
       <span className={cn('mono inline-flex h-6 min-w-9 items-center justify-center rounded-[6px] border border-border-soft px-1.5 text-[11px] text-faint', !n && 'invisible')}>{n ?? '00'}</span>
       <div className="min-w-0 flex-1">
         <div className={cn('text-[13px]', strong ? 'font-semibold' : muted ? 'text-muted' : '')}>{label}</div>
         {hint && <div className="text-[11px] text-faint">{hint}</div>}
       </div>
-      <span className={cn('amount text-[13px]', strong && 'text-[14px] font-semibold', isNum && (value as number) < 0 && 'text-success')}>{isNum ? num(value as number) : value}</span>
+      <span className={cn('amount text-[13px]', c && 'w-[4.75rem] shrink-0 text-right text-[12px] text-muted sm:w-28 sm:text-[13px]', strong && 'text-[14px] font-semibold', isNum && (value as number) < 0 && 'text-success')}>{isNum ? num(value as number) : value}</span>
+      {c && (
+        <span className={cn('amount w-[4.75rem] shrink-0 text-right text-[12px] sm:w-28 sm:text-[13px]', strong && 'text-[14px] font-semibold', theirs == null && 'text-faint')} title={differs && theirs != null && isNum ? `Diferencia: ${num(round2(theirs - (value as number)))}` : undefined}>
+          {theirs != null ? num(theirs) : '—'}
+          {differs && theirs != null && isNum && <span className="block text-[10px] font-normal text-warning">{theirs - (value as number) > 0 ? '+' : ''}{num(round2(theirs - (value as number)))}</span>}
+        </span>
+      )}
       {isNum ? (
-        <button onClick={() => copy(value as number)} className="text-faint opacity-0 transition-opacity hover:text-text group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Copiar ${typeof label === 'string' ? label : 'importe'}`}>
+        <button onClick={() => copy(theirs ?? (value as number))} className="text-faint opacity-0 transition-opacity hover:text-text group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Copiar ${typeof label === 'string' ? label : 'importe'}`}>
           <Copy className="size-3.5" />
         </button>
       ) : (
@@ -67,12 +81,17 @@ function Casilla({ n, label, value, strong, muted, hint }: { n?: string; label: 
   )
 }
 
-function Section({ title, children, subtitle, action }: { title: string; subtitle?: ReactNode; children: ReactNode; action?: ReactNode }) {
+function Section({ title, children, subtitle, action, compare }: { title: string; subtitle?: ReactNode; children: ReactNode; action?: ReactNode; compare?: Compare | null }) {
   return (
-    <Card className="overflow-hidden">
-      <CardHeader title={title} subtitle={subtitle} action={action} />
-      <div className="border-t border-border-soft">{children}</div>
-    </Card>
+    <CompareCtx.Provider value={compare ?? null}>
+      <Card className="overflow-hidden">
+        <CardHeader title={title} subtitle={subtitle} action={action} />
+        <div className="border-t border-border-soft">
+          <CompareHeader />
+          {children}
+        </div>
+      </Card>
+    </CompareCtx.Provider>
   )
 }
 
@@ -95,7 +114,7 @@ export default function Taxes() {
   const confirm = useConfirm()
   const [{ year, q }, setPeriod] = useState(() => defaultPeriod(today))
   const [tab, setTab] = useState<Tab>('summary')
-  const [filingFor, setFilingFor] = useState<{ key: string; label: string; amount: number } | null>(null)
+  const [filingFor, setFilingFor] = useState<FilingTarget | null>(null)
 
   const data = useMemo(() => {
     const range = quarterRange(year, q)
@@ -109,6 +128,7 @@ export default function Taxes() {
       m347: model347(ctx, year),
       m390: model390(ctx, year),
       renta: annualEstimate(ctx, year),
+      yearQ: ([1, 2, 3, 4] as Quarter[]).map((qq) => ({ q: qq, m303: model303(ctx, year, qq), m130: model130(ctx, year, qq) })),
       work: workIncome(ctx.payrolls ?? [], year),
       reserve: noWithholdingReserve(ctx, range),
       reserveYear: noWithholdingReserve(ctx, [`${year}-01-01`, `${year}-12-31`]),
@@ -124,38 +144,81 @@ export default function Taxes() {
   const days = daysUntil(deadline.date) ?? 0
   const { m303, m130, m111, m115, m349, m347, m390, renta, reserve } = data
   const pay303 = Math.max(0, m303.resultadoFinal)
-  const totalQuarter = round2(pay303 + m130.aIngresar + m111.retenciones + m115.retenciones)
 
-  const markFiled = (key: string, label: string, amount: number) => setFilingFor({ key, label, amount })
+  // Mis casillas con la numeración oficial, para comparar con lo presentado
+  const mineOf: Record<string, Record<string, number>> = {
+    [fkey('303')]: myBoxes303(m303),
+    [fkey('130')]: myBoxes130(m130),
+    [fkey('111')]: myBoxesWithholding('111', m111),
+    [fkey('115')]: myBoxesWithholding('115', m115),
+    [fkey('390', false)]: myBoxes390(m390),
+    [`100-${year}`]: myBoxes100(renta),
+  }
+  const compareFor = (k: string): Compare | null => {
+    const f = filings[k]
+    if (!f?.boxes || !Object.keys(f.boxes).length) return null
+    return { model: modelOf(k), mine: mineOf[k] ?? {}, theirs: f.boxes, by: f.by ?? 'gestoria' }
+  }
+  const markFiled = (key: string, label: string, amount: number) => setFilingFor({ key, label, amount, model: modelOf(key), mine: mineOf[key] ?? {} })
   const unmark = async (key: string) => {
     const f = filings[key]
-    if (!f) return
-    if (!(await confirm({ title: '¿Marcar como pendiente?', description: f.movement_id ? 'También se eliminará el pago registrado en tesorería.' : undefined, confirmLabel: 'Marcar pendiente' }))) return
+    if (!f) return false
+    if (!(await confirm({ title: '¿Marcar como pendiente?', description: f.movement_id ? 'También se eliminará el pago registrado en tesorería.' : 'Se borran también las casillas guardadas.', confirmLabel: 'Marcar pendiente' }))) return false
     if (f.movement_id) await mm.remove(f.movement_id).catch(() => undefined)
-    const next = { ...filings }
-    delete next[key]
-    await save({ filings: next })
+    await save((cur) => {
+      const next = { ...cur.filings }
+      delete next[key]
+      return { filings: next }
+    })
+    return true
   }
 
   const FilingStatus = ({ k, label, amount }: { k: string; label: string; amount: number }) => {
     const f = filings[k]
-    const differs = f && Math.abs((Number(f.amount) || 0) - Math.max(0, amount)) > 0.01
+    const by = filedBy(f)
     return f ? (
       <button
-        onClick={() => unmark(k)}
-        className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success"
-        title={[`Importe presentado: ${money(Number(f.amount) || 0)}`, f.note, 'Pulsa para desmarcar'].filter(Boolean).join('\n')}
+        onClick={() => markFiled(k, label, amount)}
+        className="inline-flex max-w-[18rem] items-center gap-1.5 whitespace-nowrap rounded-full bg-success-soft px-2.5 py-1 text-[12px] font-medium text-success transition hover:brightness-105"
+        title={[`Importe pagado: ${money(Number(f.amount) || 0)}`, f.note, 'Pulsa para ver o editar lo presentado'].filter(Boolean).join('\n')}
       >
-        <Check className="size-3.5" /> Presentado {fmtShort(f.filed_at)}
-        {differs && <span className="font-normal opacity-80">· {money(Number(f.amount) || 0)}</span>}
-        {f.note && <span className="font-normal opacity-80">· {f.note}</span>}
+        {by === 'self' ? <UserRound className="size-3.5" /> : <Building2 className="size-3.5" />}
+        {by === 'self' ? 'Presentado' : 'Gestoría'} · {fmtShort(f.filed_at)}
+        {f.note && <span className="min-w-0 truncate font-normal opacity-80">· {f.note}</span>}
       </button>
     ) : (
-      <Button size="sm" onClick={() => markFiled(k, label, amount)}>
+      <Button size="sm" icon={<Check className="size-3.5" />} onClick={() => markFiled(k, label, amount)}>
         Marcar presentado
       </Button>
     )
   }
+  const mine303 = mineOf[fkey('303')]
+  const amount303 = q === 4 && m303.resultadoFinal < 0 ? -m303.pendienteCompensar : pay303
+  const extra = (k: string, shownBoxes: string[]) => (
+    <CompareCtx.Provider value={compareFor(k)}>
+      <ExtraBoxes shown={shownBoxes} />
+    </CompareCtx.Provider>
+  )
+  // Resumen: lo presentado manda; tu cálculo queda al lado
+  const shown = (model: FilingModel, k: string, mineValue: number): Shown => {
+    const f = filings[k]
+    const rb = RESULT_BOX[model]
+    const r = !f ? null : rb && f.boxes?.[rb] != null ? filingResult(model, f) : f.result != null ? Number(f.result) : (Number(f.amount) || 0) > 0 ? Number(f.amount) : null
+    return { value: r ?? mineValue, mine: mineValue, by: filedBy(f), filed: !!f, known: r != null, differs: r != null && Math.abs(r - mineValue) > 0.01 }
+  }
+  const s303 = shown('303', fkey('303'), m303.resultadoFinal)
+  const s130 = shown('130', fkey('130'), mineOf[fkey('130')]['19'])
+  const s111 = shown('111', fkey('111'), m111.retenciones)
+  const s115 = shown('115', fkey('115'), m115.retenciones)
+  const sRenta = shown('100', `100-${year}`, renta.resultado)
+  const anyFiledFigures = [s303, s130, s111, s115].some((x) => x.known)
+  const totalQuarter = round2(Math.max(0, s303.value) + Math.max(0, s130.value) + s111.value + s115.value)
+  const yearRows = data.yearQ.map(({ q: qq, m303: a, m130: b }) => ({
+    q: qq,
+    v303: shown('303', `303-${year}-${qq}`, a.resultadoFinal),
+    v130: shown('130', `130-${year}-${qq}`, myBoxes130(b)['19']),
+  }))
+  const showYearCompare = yearRows.some((r) => r.v303.known || r.v130.known)
 
   const years = Array.from(new Set([Number(today.slice(0, 4)), ...ctx.docs.map((d) => Number(d.issue_date.slice(0, 4))), ...ctx.expenses.map((e) => Number(e.date.slice(0, 4)))]))
     .filter(Boolean)
@@ -222,8 +285,9 @@ export default function Taxes() {
               <div className="mt-0.5 text-[12px] text-faint">Modelos {deadline.models.filter((m) => !['390', '190', '180'].includes(m)).join(', ')} · Si domicilias el pago, el plazo termina 5 días antes.</div>
             </div>
             <div className="text-right">
-              <div className="eyebrow">Total estimado a pagar</div>
+              <div className="eyebrow">{anyFiledFigures ? 'Total a pagar' : 'Total estimado a pagar'}</div>
               <div className="amount text-[26px] font-semibold">{money(totalQuarter)}</div>
+              {anyFiledFigures && <div className="text-[11px] text-faint">Con lo presentado por {[s303, s130, s111, s115].some((x) => x.known && x.by === 'self') ? 'ti o la gestoría' : 'la gestoría'}</div>}
             </div>
           </Card>
 
@@ -231,14 +295,13 @@ export default function Taxes() {
             <ModelCard
               model="303"
               title="IVA"
-              amount={m303.resultadoFinal}
-              note={m303.resultadoFinal < 0 ? (q === 4 ? 'A devolver o compensar' : 'A compensar en el siguiente trimestre') : `Devengado ${money(m303.totalDevengado)} − deducible ${money(m303.totalDeducible)}`}
-              filed={!!filings[fkey('303')]}
+              s={s303}
+              note={s303.value < 0 ? (q === 4 ? 'A devolver o compensar' : 'A compensar en el siguiente trimestre') : `Devengado ${money(m303.totalDevengado)} − deducible ${money(m303.totalDeducible)}`}
               onClick={() => setTab('303')}
             />
-            <ModelCard model="130" title="Pago fraccionado IRPF" amount={m130.aIngresar} note={`${settings.taxes.model130_rate} % de ${money(m130.rendimiento)} acumulados − pagos y retenciones`} filed={!!filings[fkey('130')]} onClick={() => setTab('130')} />
-            <ModelCard model="111" title="Retenciones a profesionales" amount={m111.retenciones} note={m111.perceptores ? `${m111.perceptores} perceptores` : 'Sin retenciones practicadas'} filed={!!filings[fkey('111')]} onClick={() => setTab('ret')} optional={!m111.retenciones} />
-            <ModelCard model="115" title="Retenciones de alquiler" amount={m115.retenciones} note={m115.perceptores ? `${m115.perceptores} arrendadores` : 'Sin alquileres con retención'} filed={!!filings[fkey('115')]} onClick={() => setTab('ret')} optional={!m115.retenciones} />
+            <ModelCard model="130" title="Pago fraccionado IRPF" s={s130} note={`${settings.taxes.model130_rate} % de ${money(m130.rendimiento)} acumulados − pagos y retenciones`} onClick={() => setTab('130')} />
+            <ModelCard model="111" title="Retenciones a profesionales" s={s111} note={m111.perceptores ? `${m111.perceptores} perceptores` : 'Sin retenciones practicadas'} onClick={() => setTab('ret')} optional={!m111.retenciones} />
+            <ModelCard model="115" title="Retenciones de alquiler" s={s115} note={m115.perceptores ? `${m115.perceptores} arrendadores` : 'Sin alquileres con retención'} onClick={() => setTab('ret')} optional={!m115.retenciones} />
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
@@ -294,6 +357,37 @@ export default function Taxes() {
             </Card>
           </div>
 
+          {showYearCompare && (
+            <Card className="overflow-hidden">
+              <CardHeader
+                title={`Tú frente a lo presentado · ${year}`}
+                subtitle="Resultado de cada trimestre según tu cálculo y según el modelo presentado. Donde hay modelo presentado, la app usa esa cifra."
+              />
+              <Table compact>
+                <thead>
+                  <tr>
+                    <th>Trimestre</th>
+                    <th className="num">303 · tú</th>
+                    <th className="num">303 · presentado</th>
+                    <th className="num">130 · tú</th>
+                    <th className="num">130 · presentado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {yearRows.map((r) => (
+                    <tr key={r.q} className={cn('cursor-pointer', r.q === q && 'bg-raised/60')} onClick={() => setPeriod({ year, q: r.q })}>
+                      <td className="font-medium">{r.q}T</td>
+                      <td className="num text-muted">{money(r.v303.mine)}</td>
+                      <FiledCell s={r.v303} />
+                      <td className="num text-muted">{money(r.v130.mine)}</td>
+                      <FiledCell s={r.v130} />
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Card>
+          )}
+
           <Note>
             Cálculos orientativos en régimen de estimación directa simplificada, con criterio de devengo (fecha de factura). Revisa siempre los importes antes de presentar en la sede de la AEAT o con tu gestoría.
           </Note>
@@ -301,9 +395,11 @@ export default function Taxes() {
       )}
 
       {tab === '303' && (
+        <div className="space-y-5">
+        <FiledBanner model="303" filing={filings[fkey('303')]} mine={mine303} onEdit={() => markFiled(fkey('303'), `Modelo 303 ${period}`, amount303)} />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-5">
-            <Section title="IVA devengado" subtitle={`Modelo 303 · ${period}`} action={<FilingStatus k={fkey('303')} label={`Modelo 303 ${period}`} amount={q === 4 && m303.resultadoFinal < 0 ? -m303.pendienteCompensar : pay303} />}>
+            <Section compare={compareFor(fkey('303'))} title="IVA devengado" subtitle={`Modelo 303 · ${period}`} action={<FilingStatus k={fkey('303')} label={`Modelo 303 ${period}`} amount={amount303} />}>
               {[4, 10, 21].map((rate, i) => {
                 const d = m303.devengado.find((x) => x.rate === rate)
                 return (
@@ -324,14 +420,14 @@ export default function Taxes() {
               <Casilla n="13" label="Otras operaciones con ISP · cuota" value={m303.ispOther.vat} />
               <Casilla n="27" label="Total cuota devengada" value={m303.totalDevengado} strong />
             </Section>
-            <Section title="Información adicional">
+            <Section compare={compareFor(fkey('303'))} title="Información adicional">
               <Casilla n="59" label="Entregas intracomunitarias de bienes y servicios" value={m303.entregasUE} hint="Clientes de la UE con NIF-IVA" />
               <Casilla n="120" label="Operaciones no sujetas por reglas de localización" value={m303.noSujetas} hint="Clientes fuera de la UE (EE. UU., Reino Unido…)" />
               {m303.exentas > 0 && <Casilla label="Operaciones exentas" value={m303.exentas} />}
             </Section>
           </div>
           <div className="space-y-5">
-            <Section title="IVA deducible">
+            <Section compare={compareFor(fkey('303'))} title="IVA deducible">
               <Casilla n="28" label="Operaciones interiores corrientes · base" value={m303.interiorCorriente.base} />
               <Casilla n="29" label="Operaciones interiores corrientes · cuota" value={m303.interiorCorriente.vat} />
               <Casilla n="30" label="Bienes de inversión interiores · base" value={m303.interiorInversion.base} />
@@ -342,10 +438,11 @@ export default function Taxes() {
               <Casilla n="39" label="Adquisiciones intracomunitarias inversión · cuota" value={m303.intraInversion.vat} />
               <Casilla n="45" label="Total a deducir" value={m303.totalDeducible} strong />
             </Section>
-            <Section title="Resultado">
+            <Section compare={compareFor(fkey('303'))} title="Resultado">
               <Casilla n="46" label="Resultado régimen general (27 − 45)" value={m303.resultado} />
+              <Casilla n="110" label="Cuotas a compensar de periodos anteriores" value={mine303['110']} muted />
               <Casilla n="78" label="Cuotas a compensar de periodos anteriores aplicadas" value={m303.compensadoAnterior} />
-              <Casilla n="87" label="Cuotas pendientes de compensar en periodos posteriores" value={m303.pendienteCompensar} muted />
+              <Casilla n="87" label="Cuotas pendientes de compensar en periodos posteriores (110 − 78)" value={mine303['87']} muted />
               <Casilla n="71" label={m303.resultadoFinal < 0 ? (q === 4 ? 'Resultado · a devolver o compensar' : 'Resultado · a compensar') : 'Resultado · a ingresar'} value={m303.resultadoFinal} strong />
             </Section>
             <Note>
@@ -353,11 +450,16 @@ export default function Taxes() {
             </Note>
           </div>
         </div>
+        {extra(fkey('303'), SHOWN_303)}
+        </div>
       )}
 
       {tab === '130' && (
+        <div className="space-y-5">
+        <FiledBanner model="130" filing={filings[fkey('130')]} mine={mineOf[fkey('130')]} onEdit={() => markFiled(fkey('130'), `Modelo 130 ${period}`, m130.aIngresar)} />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Section title="Actividades económicas en estimación directa" subtitle={`Modelo 130 · ${period} · importes acumulados desde el 1 de enero`} action={<FilingStatus k={fkey('130')} label={`Modelo 130 ${period}`} amount={m130.aIngresar} />}>
+          <div className="space-y-5">
+          <Section compare={compareFor(fkey('130'))} title="Actividades económicas en estimación directa" subtitle={`Modelo 130 · ${period} · importes acumulados desde el 1 de enero`} action={<FilingStatus k={fkey('130')} label={`Modelo 130 ${period}`} amount={m130.aIngresar} />}>
             <Casilla n="01" label="Ingresos computables" value={m130.ingresos} />
             <Casilla n="02" label="Gastos fiscalmente deducibles" value={m130.gastos} hint={`Gastos ${num(m130.detalle.gastosReales)} · amortización ${num(m130.detalle.amortizaciones)} · difícil justificación ${num(m130.detalle.dificilJustificacion)}`} />
             <Casilla n="03" label="Rendimiento neto (01 − 02)" value={m130.rendimiento} />
@@ -368,6 +470,8 @@ export default function Taxes() {
             {settings.taxes.art110_deduction && <Casilla n="13" label="Deducción art. 110.3.c) del Reglamento" value={m130.deduccion110} />}
             <Casilla n="19" label={m130.aIngresar > 0 ? 'Resultado a ingresar' : 'Resultado (cero o negativo)'} value={m130.aIngresar} strong />
           </Section>
+          {extra(fkey('130'), ['01', '02', '03', '04', '05', '06', '07', '13', '19'])}
+          </div>
           <div className="space-y-5">
             <Card>
               <CardHeader title="¿Por qué pago tanto en el 130 si trabajo para EE. UU.?" />
@@ -399,6 +503,7 @@ export default function Taxes() {
             </Note>
           </div>
         </div>
+        </div>
       )}
 
       {tab === 'ret' && (
@@ -407,10 +512,11 @@ export default function Taxes() {
             ['111', 'Retenciones a profesionales', m111, 'Colaboradores (músicos, mezcla, mastering…) que te facturan con IRPF.'],
             ['115', 'Retenciones por alquiler', m115, 'Alquiler de estudio o local con retención del 19 %.'],
           ] as const).map(([model, title, m, hint]) => (
-            <Section key={model} title={`${model} · ${title}`} subtitle={hint} action={<FilingStatus k={fkey(model)} label={`Modelo ${model} ${period}`} amount={m.retenciones} />}>
+            <Section key={model} compare={compareFor(fkey(model))} title={`${model} · ${title}`} subtitle={hint} action={<FilingStatus k={fkey(model)} label={`Modelo ${model} ${period}`} amount={m.retenciones} />}>
               <Casilla n={model === '111' ? '07' : '01'} label="Nº de perceptores" value={String(m.perceptores)} />
               <Casilla n={model === '111' ? '08' : '02'} label="Base de las retenciones" value={m.base} />
               <Casilla n={model === '111' ? '09' : '03'} label="Retenciones practicadas" value={m.retenciones} strong />
+              <Casilla n={model === '111' ? '30' : '05'} label="Resultado a ingresar" value={m.retenciones} strong />
               {m.list.length > 0 ? (
                 <Table compact>
                   <tbody>
@@ -517,18 +623,25 @@ export default function Taxes() {
       )}
 
       {tab === '390' && (
+        <div className="space-y-5">
+        <FiledBanner model="390" filing={filings[fkey('390', false)]} mine={mineOf[fkey('390', false)]} onEdit={() => markFiled(fkey('390', false), `Modelo 390 ${year}`, 0)} />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Section title="Resumen anual de IVA" subtitle={`Modelo 390 · ${year}`} action={<FilingStatus k={fkey('390', false)} label={`Modelo 390 ${year}`} amount={0} />}>
+          <div className="space-y-5">
+          <Section compare={compareFor(fkey('390', false))} title="Resumen anual de IVA" subtitle={`Modelo 390 · ${year}`} action={<FilingStatus k={fkey('390', false)} label={`Modelo 390 ${year}`} amount={0} />}>
             {m390.devengado.map((d) => (
               <Casilla key={d.rate} label={`Régimen general al ${d.rate} %`} value={d.vat} hint={`Base ${num(d.base)}`} />
             ))}
-            <Casilla label="Total cuotas devengadas" value={m390.totalDevengado} strong />
-            <Casilla label="Total cuotas deducibles" value={m390.totalDeducible} strong />
-            <Casilla label="Resultado del ejercicio (suma de trimestres)" value={m390.resultado} strong />
+            <Casilla n="47" label="Total cuotas devengadas" value={m390.totalDevengado} strong />
+            <Casilla n="64" label="Total cuotas deducibles" value={m390.totalDeducible} strong />
+            <Casilla n="65" label="Resultado régimen general (47 − 64)" value={mineOf[fkey('390', false)]['65']} />
+            <Casilla n="86" label="Resultado de la liquidación (suma de trimestres)" value={m390.resultado} strong />
+            <Casilla n="99" label="Operaciones en régimen general" value={mineOf[fkey('390', false)]['99']} />
             <Casilla n="103" label="Entregas intracomunitarias" value={m390.entregasUE} />
             <Casilla label="Operaciones no sujetas por localización" value={m390.noSujetas} />
             <Casilla n="108" label="Volumen total de operaciones" value={m390.volumen} strong />
           </Section>
+          {extra(fkey('390', false), ['47', '64', '65', '86', '99', '103', '108'])}
+          </div>
           <Card className="overflow-hidden">
             <CardHeader title="Resultado por trimestre" />
             <Table>
@@ -553,44 +666,52 @@ export default function Taxes() {
             </Table>
           </Card>
         </div>
+        </div>
       )}
 
       {tab === 'renta' && (
+        <div className="space-y-5">
+        <FiledBanner model="100" filing={filings[`100-${year}`]} mine={mineOf[`100-${year}`]} onEdit={() => markFiled(`100-${year}`, `Renta ${year}`, Math.max(0, renta.resultado))} />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-5">
-            <Section title={`Estimación de la renta ${year}`} subtitle="Con lo registrado hasta hoy · modelo 100" action={<FilingStatus k={`100-${year}`} label={`Renta ${year}`} amount={Math.max(0, renta.resultado)} />}>
-              <Casilla label="Ingresos de la actividad" value={renta.actividad.ingresos} />
-              <Casilla label="Gastos deducibles y amortizaciones" value={renta.actividad.gastos} />
-              <Casilla label="Provisión gastos de difícil justificación" value={renta.actividad.dificilJustificacion} />
-              <Casilla label="Rendimiento neto de la actividad" value={renta.actividad.rendimiento} strong />
-              {renta.actividad.reduccionInicio > 0 && <Casilla label="Reducción por inicio de actividad (art. 32.3)" value={-renta.actividad.reduccionInicio} hint="20 % el primer año con rendimiento positivo y el siguiente" />}
-              {renta.actividad.reduccion > 0 && <Casilla label="Reducción por rentas bajas (art. 32.2)" value={-renta.actividad.reduccion} />}
+            <Section compare={compareFor(`100-${year}`)} title={filings[`100-${year}`] ? `Renta ${year}` : `Estimación de la renta ${year}`} subtitle={filings[`100-${year}`] ? 'Tu cálculo con lo registrado · modelo 100' : 'Con lo registrado hasta hoy · modelo 100'} action={<FilingStatus k={`100-${year}`} label={`Renta ${year}`} amount={Math.max(0, renta.resultado)} />}>
+              <Casilla n="0180" label="Ingresos de la actividad" value={renta.actividad.ingresos} />
+              <Casilla n="0218" label="Gastos deducibles y amortizaciones" value={renta.actividad.gastos} />
+              <Casilla n="0222" label="Provisión gastos de difícil justificación" value={renta.actividad.dificilJustificacion} />
+              <Casilla n="0224" label="Rendimiento neto de la actividad" value={renta.actividad.rendimiento} strong />
+              {renta.actividad.reduccionInicio > 0 && <Casilla n="0234" label="Reducción por inicio de actividad (art. 32.3)" value={-renta.actividad.reduccionInicio} hint="20 % el primer año con rendimiento positivo y el siguiente" />}
+              {renta.actividad.reduccion > 0 && <Casilla n="0233" label="Reducción por rentas bajas (art. 32.2)" value={-renta.actividad.reduccion} />}
+              {(renta.actividad.reduccion > 0 || renta.actividad.reduccionInicio > 0) && <Casilla n="0235" label="Rendimiento neto reducido" value={renta.actividad.neto} strong />}
               {renta.trabajo.ingresos > 0 && (
                 <>
-                  <Casilla label="Nóminas · ingresos íntegros" value={renta.trabajo.ingresos} />
-                  <Casilla label="Cotizaciones a la Seguridad Social" value={-renta.trabajo.cotizaciones} />
-                  <Casilla label="Otros gastos del trabajo (art. 19.2.f)" value={-renta.trabajo.otrosGastos} />
+                  <Casilla n="0012" label="Nóminas · ingresos íntegros" value={renta.trabajo.ingresos} />
+                  <Casilla n="0013" label="Cotizaciones a la Seguridad Social" value={-renta.trabajo.cotizaciones} />
+                  <Casilla n="0019" label="Otros gastos del trabajo (art. 19.2.f)" value={-renta.trabajo.otrosGastos} />
                   {renta.trabajo.reduccion > 0 && <Casilla label="Reducción por rendimientos del trabajo" value={-renta.trabajo.reduccion} />}
-                  <Casilla label="Rendimiento neto del trabajo" value={renta.trabajo.neto} strong />
+                  <Casilla n={renta.trabajo.reduccion > 0 ? '0025' : '0022'} label="Rendimiento neto del trabajo" value={renta.trabajo.neto} strong />
                 </>
               )}
               {renta.pension > 0 && <Casilla label="Aportaciones a planes de pensiones" value={-renta.pension} />}
-              <Casilla label="Base liquidable general" value={renta.baseLiquidable} strong />
-              <Casilla label="Cuota estatal" value={renta.cuotaEstatal} hint={`Mínimo personal y familiar: ${money(renta.minimo)}`} />
-              <Casilla label="Cuota autonómica" value={renta.cuotaAutonomica} hint={renta.minimoAutonomico !== renta.minimo ? `${renta.regionLabel} · mínimo ${money(renta.minimoAutonomico)}` : renta.regionLabel} />
+              <Casilla n="0500" label="Base liquidable general" value={renta.baseLiquidable} strong />
+              <Casilla n="0545" label="Cuota estatal" value={renta.cuotaEstatal} hint={`Mínimo personal y familiar: ${money(renta.minimo)}`} />
+              <Casilla n="0546" label="Cuota autonómica" value={renta.cuotaAutonomica} hint={renta.minimoAutonomico !== renta.minimo ? `${renta.regionLabel} · mínimo ${money(renta.minimoAutonomico)}` : renta.regionLabel} />
               {renta.dobleImposicion > 0 && <Casilla label="Deducción por doble imposición internacional" value={-renta.dobleImposicion} hint="Impuestos retenidos en el extranjero" />}
-              <Casilla label="Cuota líquida" value={renta.cuotaLiquida} strong />
-              <Casilla label="Retenciones de clientes" value={-renta.retencionesActividad} />
-              {renta.retencionesTrabajo > 0 && <Casilla label="Retenciones de nóminas" value={-renta.retencionesTrabajo} />}
-              <Casilla label="Pagos fraccionados (130)" value={-renta.pagos130} />
-              <Casilla label={renta.resultado >= 0 ? 'Resultado estimado · a pagar' : 'Resultado estimado · a devolver'} value={renta.resultado} strong />
+              <Casilla n="0587" label="Cuota líquida" value={renta.cuotaLiquida} strong />
+              <Casilla n="0599" label="Retenciones de clientes" value={-renta.retencionesActividad} />
+              {renta.retencionesTrabajo > 0 && <Casilla n="0596" label="Retenciones de nóminas" value={-renta.retencionesTrabajo} />}
+              <Casilla n="0604" label="Pagos fraccionados (130)" value={-renta.pagos130} />
+              <Casilla n="0670" label={`Resultado${sRenta.filed ? '' : ' estimado'} · ${renta.resultado >= 0 ? 'a pagar' : 'a devolver'}`} value={renta.resultado} strong />
             </Section>
           </div>
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3">
               <Stat label="Tipo medio" value={`${num(renta.tipoMedio, 1)} %`} />
               <Stat label="Tipo marginal" value={`${num(renta.tipoMarginal, 1)} %`} hint="Lo que pagas por cada euro más" />
-              <Stat label={renta.resultado >= 0 ? 'A pagar en junio' : 'A devolver'} value={money(Math.abs(renta.resultado))} tone={renta.resultado >= 0 ? 'warning' : 'success'} />
+              {sRenta.known ? (
+                <Stat label={sRenta.value >= 0 ? 'A pagar · presentada' : 'A devolver · presentada'} value={money(Math.abs(sRenta.value))} tone={sRenta.value >= 0 ? 'warning' : 'success'} hint={sRenta.differs ? `Tu cálculo: ${money(sRenta.mine)}` : 'Coincide con tu cálculo'} />
+              ) : (
+                <Stat label={renta.resultado >= 0 ? 'A pagar en junio' : 'A devolver'} value={money(Math.abs(renta.resultado))} tone={renta.resultado >= 0 ? 'warning' : 'success'} />
+              )}
               <Stat label="Nóminas incluidas" value={String(data.work.rows.length)} hint={data.work.employers ? `${data.work.employers} empresa${data.work.employers === 1 ? '' : 's'}` : 'Sin nóminas este año'} onClick={() => nav('/nominas')} />
             </div>
             <Note>
@@ -599,7 +720,9 @@ export default function Taxes() {
             <Note tone="warning">
               Orientativo: no incluye rentas del ahorro, alquileres ni deducciones autonómicas. La escala autonómica se elige en Ajustes → Impuestos ({renta.regionLabel}).
             </Note>
+            {extra(`100-${year}`, SHOWN_100)}
           </div>
+        </div>
         </div>
       )}
 
@@ -658,20 +781,25 @@ export default function Taxes() {
       )}
 
       <FilingModal
-        filing={filingFor}
+        target={filingFor}
+        existing={filingFor ? filings[filingFor.key] : undefined}
         accounts={accounts.filter((a) => !a.archived)}
         onClose={() => setFilingFor(null)}
-        onSave={async ({ date, amount, accountId, refund }) => {
+        onSave={async (f, accountId) => {
           if (!filingFor) return
-          let movement_id: string | null = null
-          if (accountId && amount > 0) {
-            const mv = await mm.create({ account_id: accountId, date, amount: -Math.abs(amount), concept: filingFor.label, kind: 'tax', invoice_id: null, expense_id: null, transfer_id: null, payroll_id: null, doc_amount: null, notes: null })
+          const t = filingFor
+          const was = filings[t.key]
+          let movement_id = f.movement_id ?? null
+          if (accountId && f.amount > 0) {
+            const mv = await mm.create({ account_id: accountId, date: f.filed_at, amount: -Math.abs(f.amount), concept: t.label, kind: 'tax', invoice_id: null, expense_id: null, transfer_id: null, payroll_id: null, doc_amount: null, notes: null })
             movement_id = mv.id
+          } else if (movement_id && was && (was.amount !== f.amount || was.filed_at !== f.filed_at) && f.amount > 0) {
+            await mm.update(movement_id, { amount: -Math.abs(f.amount), date: f.filed_at }).catch(() => undefined)
           }
-          const f: Filing = { filed_at: date, amount, movement_id, ...(refund ? { refund: true } : {}) }
-          await save((s) => ({ filings: { ...s.filings, [filingFor.key]: f } }))
-          toast.success(`${filingFor.label} marcado como presentado`)
+          await save((cur) => ({ filings: { ...cur.filings, [t.key]: { ...f, movement_id } } }))
+          toast.success(was ? `${t.label} actualizado` : `${t.label} marcado como presentado`)
         }}
+        onUnmark={async () => (filingFor ? unmark(filingFor.key) : false)}
       />
     </div>
   )
@@ -686,13 +814,26 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   )
 }
 
-function ModelCard({ model, title, amount, note, filed, onClick, optional }: { model: string; title: string; amount: number; note: string; filed: boolean; onClick: () => void; optional?: boolean }) {
+interface Shown {
+  value: number
+  mine: number
+  by: 'gestoria' | 'self' | null
+  filed: boolean
+  /** Se sabe el resultado presentado (casillas, resultado o importe pagado). */
+  known: boolean
+  differs: boolean
+}
+
+const SHOWN_303 = ['01', '03', '04', '06', '07', '09', '10', '11', '12', '13', '27', '59', '120', '28', '29', '30', '31', '36', '37', '38', '39', '45', '46', '110', '78', '87', '69', '71']
+const SHOWN_100 = ['0180', '0218', '0222', '0224', '0233', '0234', '0235', '0012', '0013', '0019', '0022', '0025', '0500', '0545', '0546', '0587', '0599', '0596', '0604', '0670']
+
+function ModelCard({ model, title, s, note, onClick, optional }: { model: string; title: string; s: Shown; note: string; onClick: () => void; optional?: boolean }) {
   return (
-    <button onClick={onClick} className={cn('card p-4 text-left transition-colors hover:border-border', optional && 'opacity-70')}>
+    <button onClick={onClick} className={cn('card p-4 text-left transition-colors hover:border-border', optional && !s.filed && 'opacity-70')}>
       <div className="flex items-center justify-between gap-2">
         <span className="mono rounded-[6px] bg-raised px-2 py-0.5 text-[12px] font-medium">{model}</span>
-        {filed ? (
-          <Badge tone="success">Presentado</Badge>
+        {s.filed ? (
+          <Badge tone="success">{whoLabel(s.by)}</Badge>
         ) : optional ? (
           <span className="text-[11px] text-faint">Si aplica</span>
         ) : (
@@ -700,99 +841,29 @@ function ModelCard({ model, title, amount, note, filed, onClick, optional }: { m
         )}
       </div>
       <div className="mt-3 text-[12px] text-muted">{title}</div>
-      <div className={cn('amount mt-0.5 text-[22px] font-semibold', amount < 0 && 'text-success')}>{money(amount)}</div>
+      <div className={cn('amount mt-0.5 text-[22px] font-semibold', s.value < 0 && 'text-success')}>{money(s.value)}</div>
+      {s.differs ? (
+        <div className="mt-1 text-[11px] text-warning">
+          Tu cálculo: <span className="amount">{money(s.mine)}</span>
+        </div>
+      ) : s.known ? (
+        <div className="mt-1 text-[11px] text-success">Coincide con tu cálculo</div>
+      ) : null}
       <div className="mt-1 line-clamp-2 text-[11px] text-faint">{note}</div>
     </button>
   )
 }
 
-function FilingModal({
-  filing,
-  accounts,
-  onClose,
-  onSave,
-}: {
-  filing: { key: string; label: string; amount: number } | null
-  accounts: { id: string; name: string }[]
-  onClose: () => void
-  onSave: (v: { date: string; amount: number; accountId: string | null; refund: boolean }) => Promise<void>
-}) {
-  const [date, setDate] = useState(todayISO())
-  const [refund, setRefund] = useState(false)
-  const negative303 = !!filing && /^303-\d{4}-4$/.test(filing.key) && filing.amount < 0
-  const [amount, setAmount] = useState(0)
-  const [accountId, setAccountId] = useState('')
-  const [lastKey, setLastKey] = useState<string | null>(null)
-  if (filing && filing.key !== lastKey) {
-    setLastKey(filing.key)
-    setDate(todayISO())
-    setAmount(round2(Math.max(0, filing.amount)))
-    setAccountId(accounts[0]?.id ?? '')
-    setRefund(false)
-  }
+function FiledCell({ s }: { s: Shown }) {
+  if (!s.known) return <td className="num text-faint">{s.filed ? 'Presentado' : '—'}</td>
+  const d = round2(s.value - s.mine)
   return (
-    <Modal
-      open={!!filing}
-      onOpenChange={(o) => {
-        if (!o) {
-          onClose()
-          setLastKey(null)
-        }
-      }}
-      title={filing ? `Presentar ${filing.label}` : ''}
-      description="Guarda la fecha de presentación y, si hay pago, regístralo en tesorería para que tu saldo cuadre."
-      size="sm"
-      footer={
-        <>
-          <Button
-            onClick={() => {
-              onClose()
-              setLastKey(null)
-            }}
-          >
-            Cancelar
-          </Button>
-          <Button
-            variant="primary"
-            icon={<CircleDollarSign className="size-4" />}
-            onClick={async () => {
-              await onSave({ date, amount, accountId: accountId || null, refund: negative303 && refund })
-              onClose()
-              setLastKey(null)
-            }}
-          >
-            Marcar presentado
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Input label="Fecha de presentación" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <AmountInput label="Importe pagado" value={amount} onChange={setAmount} currency="EUR" />
-        </div>
-        {negative303 && (
-          <div className="space-y-2">
-            <p className="text-[12px] text-muted">El 4T sale a tu favor: tienes {money(-filing!.amount)} pendientes de compensar. ¿Qué has elegido en el 303?</p>
-            <Segmented
-              value={refund ? 'refund' : 'carry'}
-              onChange={(v) => setRefund(v === 'refund')}
-              options={[
-                { value: 'carry', label: 'Compensar el año siguiente' },
-                { value: 'refund', label: 'Pedir la devolución' },
-              ]}
-            />
-          </div>
-        )}
-        {amount > 0 && (
-          <Select
-            label="Pagado desde"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            options={[{ value: '', label: 'No registrar el pago' }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
-          />
-        )}
-      </div>
-    </Modal>
+    <td className="num">
+      <span className="inline-flex items-center gap-1.5 font-medium">
+        {s.by === 'self' ? <UserRound className="size-3 text-faint" /> : <Building2 className="size-3 text-faint" />}
+        {money(s.value)}
+      </span>
+      {s.differs && <span className="block text-[11px] font-normal text-warning">{d > 0 ? '+' : ''}{money(d)}</span>}
+    </td>
   )
 }

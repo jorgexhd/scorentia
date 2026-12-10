@@ -351,9 +351,8 @@ export default function Income() {
         <Stat
           label="Pendiente de cobro"
           value={money(totals.pending)}
-          hint={totals.pending ? 'Pulsa para verlas' : 'Todo cobrado'}
+          hint={totals.pending ? `${counted.filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state)).length} sin cobrar del todo` : 'Todo cobrado'}
           tone={totals.pending ? 'warning' : 'success'}
-          onClick={() => setState(state === 'pending' ? '' : 'pending')}
           icon={<Clock />}
           iconTone={totals.pending ? 'warning' : 'success'}
         />

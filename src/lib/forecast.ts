@@ -2,6 +2,7 @@
 // lo que queda por pagar a Hacienda (IVA, 130, retenciones, renta) y la
 // regularización de la cuota de autónomos.
 import { differenceInCalendarDays, format, subMonths } from 'date-fns'
+import { filingResult, gastosSinProvision, pendingAfter303 } from './filings'
 import { round2 } from './format'
 import { rentaCalc, workIncome, type RentaResult } from './irpf'
 import { retaAnalysis, type RetaAnalysis } from './reta'
@@ -76,6 +77,14 @@ export interface QuarterForecast {
   vatFinal: number
   m130: number
   withholdings: number
+  /** Cifras que salen de lo presentado (normalmente por la gestoría) y, al lado, tu cálculo. */
+  filed: {
+    by: 'gestoria' | 'self' | null
+    totals: boolean
+    vat: boolean
+    m130: boolean
+    mine: { ingresos: number; gastos: number; vatFinal: number; m130: number }
+  }
 }
 
 export interface Forecast {
@@ -145,20 +154,45 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
   let pendingVat = carryIn303(ctx, year)
   let cum = ZERO
   let anteriores = 0
+  // Acumulado del 130 según la gestoría (ingresos, gastos sin provisión y retenciones)
+  const filedCum = { ingresos: 0, gastos: 0, retenciones: 0 }
   for (const q of [1, 2, 3, 4] as Quarter[]) {
     const [start, end] = quarterRange(year, q)
     const status: QuarterForecast['status'] = end < today ? 'past' : start <= today ? 'current' : 'future'
     const actual = activityTotals(ctx, [start, end])
     const restMonths = status === 'past' ? 0 : status === 'current' ? monthsBetween(today, end) - 1 / 30 : 3
-    const totals = add(actual, scale(perMonth, Math.max(0, restMonths)))
+    let totals = add(actual, scale(perMonth, Math.max(0, restMonths)))
+    const mineTotals = totals
+    const f130box = settings.filings?.[`130-${year}-${q}`]
+    const fb = f130box?.boxes
+    let totalsFiled = false
+    if (fb && fb['01'] != null && fb['02'] != null) {
+      // La gestoría presentó el 130 acumulado: el trimestre es la diferencia con lo anterior
+      const ing = Number(fb['01'])
+      const gas = gastosSinProvision(Number(fb['02']), ing, settings.taxes)
+      const ret = fb['06'] != null ? Number(fb['06']) : filedCum.retenciones + actual.retenciones
+      totals = { ...totals, ingresos: round2(ing - filedCum.ingresos), gastos: round2(gas - filedCum.gastos), retenciones: round2(ret - filedCum.retenciones) }
+      filedCum.ingresos = ing
+      filedCum.gastos = gas
+      filedCum.retenciones = ret
+      totalsFiled = true
+    } else {
+      filedCum.ingresos = round2(filedCum.ingresos + totals.ingresos)
+      filedCum.gastos = round2(filedCum.gastos + totals.gastos)
+      filedCum.retenciones = round2(filedCum.retenciones + totals.retenciones)
+    }
     const rawVat = model303Raw(ctx, year, q).resultado
     const vat = round2(rawVat + vatMonthly * Math.max(0, restMonths))
     // Compensación de IVA
     let vatFinal = vat
-    if (status === 'past') {
+    let mineVatFinal = vat
+    const f303 = settings.filings?.[`303-${year}-${q}`]
+    const vatFiled = f303 ? filingResult('303', f303) : null
+    if (status === 'past' || vatFiled != null) {
       const m = model303(ctx, year, q)
-      vatFinal = m.resultadoFinal
-      pendingVat = m.pendienteCompensar
+      mineVatFinal = m.resultadoFinal
+      vatFinal = vatFiled ?? m.resultadoFinal
+      pendingVat = pendingAfter303(f303) ?? (vatFiled != null && vatFiled >= 0 ? 0 : m.pendienteCompensar)
     } else if (vat > 0 && pendingVat > 0) {
       const c = Math.min(pendingVat, vat)
       vatFinal = round2(vat - c)
@@ -167,21 +201,40 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
     // 130 acumulado
     cum = add(cum, totals)
     let m130: number
+    let mine130: number
     const filed130 = settings.filings?.[`130-${year}-${q}`]
     if (status === 'past' || filed130) {
       const m = model130(ctx, year, q)
-      m130 = filed130 ? Math.max(0, Number(filed130.amount) || 0) : m.aIngresar
-      anteriores = m.anteriores + (filed130 ? m130 : Math.max(0, m.resultado07))
+      mine130 = m.aIngresar
+      m130 = filed130 ? round2(Math.max(0, filingResult('130', filed130) ?? 0)) : m.aIngresar
+      anteriores = filed130?.boxes?.['07'] != null ? Number(filed130.boxes['05'] ?? m.anteriores) + Math.max(0, Number(filed130.boxes['07'])) : m.anteriores + (filed130 ? m130 : Math.max(0, m.resultado07))
     } else {
       const pre = cum.ingresos - cum.gastos
       const net = pre - hardToJustify(settings, pre)
       const cuota = Math.max(0, net * (settings.taxes.model130_rate / 100))
       const r07 = cuota - anteriores - cum.retenciones
       m130 = round2(Math.max(0, r07))
+      mine130 = m130
       if (r07 > 0) anteriores += r07
     }
     const withholdings = round2(withholdingModel(ctx, year, q, '111').retenciones + withholdingModel(ctx, year, q, '115').retenciones)
-    quarters.push({ q, status, totals: roundT(totals), vat, vatFinal: round2(vatFinal), m130, withholdings })
+    const anyFiled = f303 ?? filed130
+    quarters.push({
+      q,
+      status,
+      totals: roundT(totals),
+      vat,
+      vatFinal: round2(vatFinal),
+      m130,
+      withholdings,
+      filed: {
+        by: anyFiled ? (anyFiled.by ?? 'gestoria') : null,
+        totals: totalsFiled,
+        vat: vatFiled != null,
+        m130: !!filed130,
+        mine: { ingresos: round2(mineTotals.ingresos), gastos: round2(mineTotals.gastos), vatFinal: round2(mineVatFinal), m130: round2(mine130) },
+      },
+    })
   }
 
   const projected = roundT(quarters.reduce((s, q) => add(s, q.totals), ZERO))
@@ -234,7 +287,7 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
       key: `q-${year}-${qf.q}`,
       date: dl.date,
       title: `${qf.q}.º trimestre ${year}`,
-      detail: filed ? 'Presentado' : parts.join(' · ') || 'Sin importe a ingresar',
+      detail: filed ? `${(f303 ?? f130)?.by === 'self' ? 'Presentado por ti' : 'Presentado por la gestoría'}${parts.length ? ` · ${parts.join(' · ')}` : ''}` : parts.join(' · ') || 'Sin importe a ingresar',
       models: ['303', '130', ...(qf.withholdings ? ['111/115'] : [])],
       amount: filed ? round2((f303?.amount ?? 0) + (f130?.amount ?? 0)) : amount,
       status,
@@ -255,14 +308,20 @@ export function forecastYear(ctx: FinanceCtx, year: number, today: string): Fore
       status: 'due',
     })
   }
+  const filedRenta = filings[`100-${year}`]
+  const rentaFiled = filedRenta ? filingResult('100', filedRenta) : null
   payments.push({
     key: `renta-${year}`,
     date: `${year + 1}-06-30`,
     title: `Renta ${year}`,
-    detail: renta.resultado >= 0 ? 'Diferencia a pagar en la declaración' : 'Saldrá a devolver',
+    detail: filedRenta
+      ? `${filedRenta.by === 'self' ? 'Presentada por ti' : 'Presentada por la gestoría'} · ${(rentaFiled ?? 0) >= 0 ? 'a pagar' : 'a devolver'}`
+      : renta.resultado >= 0
+        ? 'Diferencia a pagar en la declaración'
+        : 'Saldrá a devolver',
     models: ['100'],
-    amount: filings[`100-${year}`] ? filings[`100-${year}`].amount : renta.resultado,
-    status: filings[`100-${year}`] ? 'filed' : 'estimated',
+    amount: rentaFiled ?? renta.resultado,
+    status: filedRenta ? 'filed' : 'estimated',
   })
   if (Math.abs(reta.regularization) >= 1)
     payments.push({
