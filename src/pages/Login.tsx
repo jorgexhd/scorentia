@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { Button, Input } from '@/components/ui'
-import { PulseMark, Wordmark } from '@/components/layout/Logo'
+import { LogoTile, Wordmark } from '@/components/layout/Logo'
 
 export default function Login() {
   const { signIn } = useAuth()
@@ -28,9 +28,7 @@ export default function Login() {
       <Waveform />
       <div className="relative w-full max-w-sm">
         <div className="mb-10 text-center">
-          <div className="mx-auto mb-6 flex size-12 items-center justify-center rounded-xl border border-border-soft bg-panel">
-            <PulseMark className="size-7" />
-          </div>
+          <LogoTile size="lg" className="mx-auto mb-6" />
           <Wordmark className="text-[44px]" />
           <div className="mx-auto mt-3 h-[3px] w-12 rounded-full bg-accent" />
           <p className="mt-5 text-muted">El negocio detrás de la música.</p>

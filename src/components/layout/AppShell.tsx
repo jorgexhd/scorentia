@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import {
+  AlertTriangle,
   Banknote,
   BookOpen,
   BriefcaseBusiness,
@@ -29,7 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
-import { useDataUpgrades } from '@/hooks/useUpgrades'
+import { useDataUpgrades, useSchemaOutdated } from '@/hooks/useUpgrades'
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
 import { cn } from '@/lib/format'
 import { Button, Kbd } from '@/components/ui'
@@ -192,6 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const loc = useLocation()
   useDataUpgrades()
+  const outdated = useSchemaOutdated()
 
   useEffect(() => setMobileOpen(false), [loc.pathname])
   useEffect(() => {
@@ -251,7 +253,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             <QuickAdd compact />
           </span>
         </header>
-        <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-8">{children}</main>
+        <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-8">
+          {outdated && (
+            <div className="mb-5 flex gap-3 rounded-tile bg-warning-soft px-4 py-3 text-[13px] text-warning" role="status">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                <b className="font-semibold">Falta un paso en Supabase.</b> Para guardar contratos, placements, enlaces de escucha y formularios 1042-S, abre Supabase → SQL Editor, pega el archivo <code className="mono">supabase/schema.sql</code> actual y pulsa Run. No borra nada.
+              </span>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>

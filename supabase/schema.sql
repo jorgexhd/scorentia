@@ -43,6 +43,7 @@ create table if not exists public.contacts (
   notes text,
   tags text[] not null default '{}',
   active boolean not null default true,
+  meta jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -104,6 +105,7 @@ create table if not exists public.projects (
   color text,
   tags text[] not null default '{}',
   position double precision not null default 0,
+  meta jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -127,6 +129,7 @@ create table if not exists public.items (
   tags text[] not null default '{}',
   completed_at timestamptz,
   feedback jsonb not null default '[]'::jsonb,
+  meta jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -283,6 +286,10 @@ create table if not exists public.movements (
 alter table public.expenses add column if not exists meta jsonb not null default '{}'::jsonb;
 alter table public.movements add column if not exists payroll_id uuid references public.payrolls(id) on delete cascade;
 alter table public.items add column if not exists feedback jsonb not null default '[]'::jsonb;
+-- Contratos, placements, enlaces de escucha y formularios 1042-S
+alter table public.projects add column if not exists meta jsonb not null default '{}'::jsonb;
+alter table public.items add column if not exists meta jsonb not null default '{}'::jsonb;
+alter table public.contacts add column if not exists meta jsonb not null default '{}'::jsonb;
 
 -- ───────────── Índices ─────────────
 create index if not exists items_project_idx on public.items(project_id);

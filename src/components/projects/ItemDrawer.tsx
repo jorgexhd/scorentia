@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Clock, FileText, Music, Trash2, Layers } from 'lucide-react'
+import { Banknote, Clock, FileSignature, FileText, Music, Trash2, Layers, Tv } from 'lucide-react'
 import { useRows } from '@/hooks/useData'
 import { useWorkflowIndex } from '@/hooks/useDomain'
-import { fmtDate } from '@/lib/format'
-import type { FileRow, Item, Project } from '@/lib/types'
+import { attributeIncome, CONTRACT_LABEL, contractOf, itemMeta, placementsOf, sumIncome } from '@/lib/catalog'
+import { cn, fmtDate, fmtShort, money } from '@/lib/format'
+import type { FileRow, Item, ItemMeta, Project } from '@/lib/types'
 import { AmountInput, Button, Input, Select, Textarea } from '../ui'
 import { Drawer } from '../ui/overlay'
 import { DropZone, FileLine, FilePreview, useFileActions, VersionCard } from '../files'
 import { useItemActions } from './itemActions'
 import { FeedbackSection } from './Feedback'
 import { feedbackOf } from '@/lib/feedback'
+import { ContractModal, IncomeLines, PlacementList } from './Catalog'
 
 const MUSICAL_KEYS = ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'].flatMap((k) => [`${k} maj`, `${k} min`])
 
@@ -30,10 +32,13 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
   const { idx } = useWorkflowIndex()
   const { rows: files } = useRows('files')
   const { rows: activity } = useRows('activity')
+  const { rows: docs } = useRows('sales_docs')
+  const { rows: allItems } = useRows('items')
   const { setStatus, update, remove, statuses, wf } = useItemActions(project)
   const { upload } = useFileActions()
   const [draft, setDraft] = useState<Item | undefined>(item)
   const [preview, setPreview] = useState<FileRow | null>(null)
+  const [contractOpen, setContractOpen] = useState(false)
 
   useEffect(() => setDraft(item), [item])
 
@@ -41,6 +46,7 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
   const versions = own.filter((f) => f.kind === 'version').sort((a, b) => (b.version ?? 0) - (a.version ?? 0))
   const briefs = own.filter((f) => f.kind === 'brief')
   const others = own.filter((f) => f.kind !== 'version' && f.kind !== 'brief')
+  const income = useMemo(() => (item ? attributeIncome(docs, allItems).filter((e) => e.itemId === item.id) : []), [docs, allItems, item])
   const log = activity.filter((a) => item && a.item_id === item.id).sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
 
   if (!item || !draft) return <Drawer open={false} onOpenChange={() => {}} title="">{null}</Drawer>
@@ -53,6 +59,10 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
     if ((draft as any)[key] !== (item as any)[key]) update(item.id, { [key]: (draft as any)[key] } as Partial<Item>)
   }
 
+  const saveMeta = (patch: Partial<ItemMeta>) => save({ meta: { ...itemMeta(draft), ...patch } })
+  const { contract, inherited } = contractOf(draft, project)
+  const placements = placementsOf(draft)
+  const incomeTotals = sumIncome(income)
   const statusOptions = statuses.map((s) => ({ value: s.id, label: s.name, group: idx.stageById.get(s.stage_id)?.name }))
   const label = wf?.item_label ?? 'Cue'
 
@@ -95,11 +105,46 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
           <AmountInput label="Fee" value={draft.fee} onChange={(n) => setDraft({ ...draft, fee: n || null })} onCommit={(n) => n !== (item.fee ?? 0) && update(item.id, { fee: n || null })} currency={project.currency} placeholder="—" />
           <Input label="ISRC" value={draft.isrc ?? ''} onChange={(e) => setDraft({ ...draft, isrc: e.target.value })} onBlur={blurSave('isrc')} className="mono" />
           <Input label="ISWC" value={draft.iswc ?? ''} onChange={(e) => setDraft({ ...draft, iswc: e.target.value })} onBlur={blurSave('iswc')} className="mono" />
+          <div className="col-span-2 flex flex-col gap-1.5 md:col-span-3">
+            <span className="text-[12px] font-medium text-muted">Contrato</span>
+            <button
+              type="button"
+              onClick={() => setContractOpen(true)}
+              className={cn(
+                'press flex min-h-10 w-full items-center gap-2.5 rounded-control border px-3 py-1.5 text-left text-[13.5px]',
+                contract?.status === 'signed' ? 'border-transparent bg-success-soft text-success' : contract?.status === 'pending' ? 'border-transparent bg-warning-soft text-warning' : 'border-border bg-panel text-muted hover:text-text',
+              )}
+            >
+              <FileSignature className="size-4 shrink-0" />
+              <span className="shrink-0 font-semibold">{contract ? CONTRACT_LABEL[contract.status] : 'Sin contrato'}</span>
+              <span className="min-w-0 flex-1 truncate text-right text-[12px] font-medium opacity-80">
+                {[contract?.date && contract.status === 'signed' ? fmtShort(contract.date) : null, contract?.party, inherited ? 'el del proyecto' : null].filter(Boolean).join(' · ') || 'Marcar'}
+              </span>
+            </button>
+          </div>
         </div>
 
         <Textarea label="Notas" placeholder="Referencias, instrumentación, timecodes, indicaciones del director…" value={draft.notes ?? ''} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} onBlur={blurSave('notes')} rows={4} />
 
         <FeedbackSection rounds={feedbackOf(draft)} onChange={(feedback) => save({ feedback })} />
+
+        <Section title="Placements" icon={<Tv />} count={placements.length}>
+          {!placements.length && <p className="text-[13px] text-faint">¿Ha sonado en TV, en internet, en un anuncio…? Añádelo aquí: se combina con cualquier estado y se ve en el tablero y en Proyectos.</p>}
+          <PlacementList placements={placements} songTitle={draft.title} onChange={(p) => saveMeta({ placements: p })} />
+        </Section>
+
+        <Section title="Ingresos" icon={<Banknote />}>
+          {income.length > 0 && (
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+              <span>
+                Total <b className="amount">{money(incomeTotals.total)}</b>
+              </span>
+              {incomeTotals.licenses !== 0 && <span className="text-muted">Licencias y trabajos {money(incomeTotals.licenses)}</span>}
+              {incomeTotals.royalties !== 0 && <span className="text-muted">Royalties y derechos {money(incomeTotals.royalties)}</span>}
+            </div>
+          )}
+          <IncomeLines entries={income} empty={<p className="text-[13px] text-faint">Nada vinculado todavía. En cada factura o liquidación puedes asignar una línea a esta canción, o elegir la factura en un placement.</p>} />
+        </Section>
 
         <Section title="Versiones" icon={<Music />} count={versions.length}>
           <DropZone
@@ -150,6 +195,16 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
         </Section>
       </div>
       <FilePreview file={preview} onClose={() => setPreview(null)} />
+      <ContractModal
+        open={contractOpen}
+        onOpenChange={setContractOpen}
+        title={`Contrato de «${draft.title}»`}
+        value={itemMeta(draft).contract}
+        inheritedHint={project.meta?.contract ? `Vale el contrato del proyecto: ${CONTRACT_LABEL[project.meta.contract.status].toLowerCase()}.` : 'El proyecto no tiene contrato marcado.'}
+        onSave={(c) => saveMeta({ contract: c })}
+        files={files}
+        target={{ entity_type: 'item', entity_id: item.id, project_id: project.id }}
+      />
     </Drawer>
   )
 }

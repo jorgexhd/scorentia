@@ -37,3 +37,19 @@ export function useDataUpgrades() {
       .finally(() => qc.invalidateQueries({ queryKey: ['sales_docs'] }))
   }, [docs, loading, settingsRows, settingsLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 }
+
+/** Columnas que añadió una versión reciente: si faltan, hay que volver a ejecutar schema.sql en Supabase. */
+const NEW_COLUMNS: { table: 'projects' | 'items' | 'contacts'; col: string }[] = [
+  { table: 'projects', col: 'meta' },
+  { table: 'items', col: 'meta' },
+  { table: 'contacts', col: 'meta' },
+]
+
+export function useSchemaOutdated() {
+  const { rows: projects } = useRows('projects')
+  const { rows: items } = useRows('items')
+  const { rows: contacts } = useRows('contacts')
+  if (db.mode !== 'supabase') return false
+  const first = { projects: projects[0], items: items[0], contacts: contacts[0] }
+  return NEW_COLUMNS.some(({ table, col }) => first[table] && !(col in (first[table] as object)))
+}

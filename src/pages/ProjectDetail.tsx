@@ -1,15 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Archive, ArchiveRestore, ChevronLeft, Clock, FileText, ListPlus, MessageSquareText, Music, MoreHorizontal, Pencil, Plus, Receipt, Trash2, Wand2, FileSignature, Paperclip } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronLeft, Clock, FileText, Headphones, ListPlus, MessageSquareText, Music, MoreHorizontal, Pencil, Plus, Receipt, Trash2, Wand2, FileSignature, Paperclip } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useWorkflowIndex } from '@/hooks/useDomain'
-import { useSettings } from '@/hooks/useSettings'
 import { db } from '@/lib/db'
 import { cn, fmtDate, fmtShort, money, relativeDue, daysUntil } from '@/lib/format'
 import { firstStatusOfStage, projectProgress, projectStage } from '@/lib/projects'
-import { docPayState, docTotals, expenseTotals, isIncomeDoc } from '@/lib/tax'
+import { docPayState, docTotals, expenseTotals } from '@/lib/tax'
+import { attributeIncome, contractOf, contractSummary, incomeBy, placementsOf, projectMeta, sumIncome, type IncomeEntry } from '@/lib/catalog'
 import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
-import type { FileKind, FileRow, Item } from '@/lib/types'
+import type { FileKind, FileRow, Item, Project, ProjectMeta } from '@/lib/types'
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Progress, Segmented, Select, Stat, Table, Tabs, Textarea, toneBg, toneOf } from '@/components/ui'
 import { Menu, Modal, useConfirm } from '@/components/ui/overlay'
 import { KanbanBoard } from '@/components/Kanban'
@@ -20,8 +20,9 @@ import { ItemDrawer } from '@/components/projects/ItemDrawer'
 import { useItemActions } from '@/components/projects/itemActions'
 import { ProjectFormModal } from '@/components/projects/ProjectForm'
 import { Sleeve } from '@/components/projects/Sleeve'
+import { ContractChip, ContractModal, IncomeLines, ListenPanel, PlacementMini } from '@/components/projects/Catalog'
 
-type Tab = 'board' | 'brief' | 'list' | 'files' | 'finance' | 'activity'
+type Tab = 'board' | 'brief' | 'list' | 'listen' | 'files' | 'finance' | 'activity'
 
 export default function ProjectDetail() {
   const { id } = useParams()
@@ -32,6 +33,7 @@ export default function ProjectDetail() {
   const { rows: files } = useRows('files')
   const { rows: contacts } = useRows('contacts')
   const { rows: activity } = useRows('activity')
+  const { rows: docs } = useRows('sales_docs')
   const { idx } = useWorkflowIndex()
   const pm = useMutations('projects')
   const confirm = useConfirm()
@@ -41,6 +43,7 @@ export default function ProjectDetail() {
   const [group, setGroup] = useState<'stage' | 'status'>(() => (localStorage.getItem('scorentia.board.group') as 'stage' | 'status') || 'stage')
   const [editing, setEditing] = useState(false)
   const [bulk, setBulk] = useState(false)
+  const [contractOpen, setContractOpen] = useState(false)
   const openCue = params.get('cue')
 
   const items = useMemo(() => allItems.filter((i) => i.project_id === id).sort((a, b) => a.position - b.position), [allItems, id])
@@ -49,6 +52,8 @@ export default function ProjectDetail() {
     for (const f of files) if (f.entity_type === 'item') m.set(f.entity_id, [...(m.get(f.entity_id) ?? []), f])
     return m
   }, [files])
+
+  const income = useMemo(() => attributeIncome(docs, allItems).filter((e) => e.projectId === id), [docs, allItems, id])
 
   if (loading) return <PageSkeleton />
   if (!project)
@@ -73,11 +78,24 @@ export default function ProjectDetail() {
   const covers = files.filter((f) => f.entity_type === 'project' && f.entity_id === project.id && f.kind === 'cover')
   const feedbackPending = items.reduce((s, i) => s + feedbackCounts(i).pending, 0)
   const statusesOfWf = actions.statuses
+  const meta = projectMeta(project)
+  const saveMeta = (patch: Partial<ProjectMeta>) => pm.update(project.id, { meta: { ...meta, ...patch } })
+  const contract = contractSummary(project, items)
+  const incomeTotals = sumIncome(income)
+  const placementCount = items.reduce((s, i) => s + placementsOf(i).length, 0)
+  const listen = meta.listen ?? []
   const openItem = items.find((i) => i.id === openCue)
   const setCue = (cueId: string | null) => {
     const p = new URLSearchParams(params)
     if (cueId) p.set('cue', cueId)
     else p.delete('cue')
+    setParams(p, { replace: true })
+  }
+
+  function setTab2(t: Tab) {
+    setTab(t)
+    const p = new URLSearchParams(params)
+    p.set('tab', t)
     setParams(p, { replace: true })
   }
 
@@ -91,6 +109,7 @@ export default function ProjectDetail() {
     return { id: i.id, position: i.position, columnId: group === 'stage' ? (st?.stage_id ?? idx.stages[0]?.id ?? '') : (i.status_id ?? statusesOfWf[0]?.id ?? ''), item: i }
   })
 
+  const incomeByItem = incomeBy(income, 'itemId')
   const stageCounts = idx.stages.map((s) => ({ s, n: cards.filter((c) => idx.statusById.get(c.item.status_id ?? '')?.stage_id === s.id || (!c.item.status_id && s === idx.stages[0])).length }))
 
   async function deleteProject() {
@@ -124,6 +143,19 @@ export default function ProjectDetail() {
             {manual && <span className="text-[12px] text-faint">fijado manualmente</span>}
             {project.archived && <Badge>Archivado</Badge>}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <ContractChip state={contract.state} signed={contract.signed} total={contract.total} date={contract.own?.status === 'signed' ? contract.own.date : null} onClick={() => setContractOpen(true)} />
+            {placementCount > 0 && (
+              <button type="button" onClick={() => setTab2('list')} className="rounded-full" title="Ver las canciones con placement">
+                <PlacementMini count={placementCount} size="md" />
+              </button>
+            )}
+            {listen[0] && (
+              <a href={listen[0].url} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-[12.5px] font-semibold text-accent hover:brightness-95 dark:hover:brightness-125">
+                <Headphones className="size-3.5" /> Escuchar
+              </a>
+            )}
+          </div>
           <p className="mt-1 text-muted">
             {client ? (
               <Link to={`/contactos/${client.id}`} className="hover:text-text hover:underline">
@@ -151,6 +183,7 @@ export default function ProjectDetail() {
               { label: 'Crear factura', icon: <FileText />, onSelect: () => nav(`/ventas/nuevo?tipo=invoice&proyecto=${project.id}`) },
               { label: 'Crear presupuesto', icon: <FileSignature />, onSelect: () => nav(`/ventas/nuevo?tipo=quote&proyecto=${project.id}`) },
               { label: 'Añadir gasto', icon: <Receipt />, onSelect: () => nav(`/gastos?nuevo=1&proyecto=${project.id}`) },
+              { label: 'Contrato…', icon: <FileSignature />, onSelect: () => setContractOpen(true) },
               { separator: true, label: '' },
               ...idx.stages.map((s) => ({ label: `Fijar estado: ${s.name}`, icon: <span className="block size-2 rounded-full bg-current" />, onSelect: () => pm.update(project.id, { stage_override: s.id }) })),
               { label: 'Estado automático (según cues)', icon: <Wand2 />, onSelect: () => pm.update(project.id, { stage_override: null }), disabled: !project.stage_override },
@@ -187,21 +220,26 @@ export default function ProjectDetail() {
           </div>
         </div>
         <Stat label="Entrega" value={project.due_date ? fmtShort(project.due_date) : '—'} hint={project.due_date ? ((daysUntil(project.due_date) ?? 0) >= 14 ? `en ${daysUntil(project.due_date)} días` : relativeDue(project.due_date)) : 'Sin fecha'} tone={daysUntil(project.due_date) !== null && daysUntil(project.due_date)! < 0 && !stage?.is_done ? 'danger' : undefined} />
-        <Stat label="Presupuesto" value={project.budget ? money(project.budget, project.currency) : '—'} hint={project.start_date ? `Inicio ${fmtShort(project.start_date)}` : undefined} />
+        {incomeTotals.total !== 0 ? (
+          <Stat
+            label="Ingresos"
+            value={money(incomeTotals.total)}
+            hint={project.budget ? `Presupuesto ${money(project.budget, project.currency)}` : incomeTotals.royalties ? `${money(incomeTotals.royalties)} en royalties` : `${incomeTotals.count} factura${incomeTotals.count === 1 ? '' : 's'}`}
+            onClick={() => setTab2('finance')}
+          />
+        ) : (
+          <Stat label="Presupuesto" value={project.budget ? money(project.budget, project.currency) : '—'} hint={project.start_date ? `Inicio ${fmtShort(project.start_date)}` : undefined} />
+        )}
       </div>
 
       <Tabs
         value={tab}
-        onChange={(t) => {
-          setTab(t)
-          const p = new URLSearchParams(params)
-          p.set('tab', t)
-          setParams(p, { replace: true })
-        }}
+        onChange={setTab2}
         tabs={[
           { value: 'board', label: 'Tablero' },
           { value: 'brief', label: 'Brief' },
           { value: 'list', label: 'Lista', count: items.length },
+          { value: 'listen', label: 'Escucha', count: listen.length },
           { value: 'files', label: 'Archivos', count: files.filter((f) => f.project_id === project.id).length },
           { value: 'finance', label: 'Finanzas' },
           { value: 'activity', label: 'Actividad' },
@@ -263,7 +301,7 @@ export default function ProjectDetail() {
                 }
               }
             }}
-            renderCard={(card, dragging) => <ItemCard item={card.item} files={filesByItem.get(card.item.id) ?? []} showStatus={group === 'stage'} dragging={dragging} onOpen={() => setCue(card.item.id)} currency={project.currency} />}
+            renderCard={(card, dragging) => <ItemCard item={card.item} project={project} files={filesByItem.get(card.item.id) ?? []} showStatus={group === 'stage'} dragging={dragging} onOpen={() => setCue(card.item.id)} currency={project.currency} />}
           />
         </>
       )}
@@ -288,7 +326,10 @@ export default function ProjectDetail() {
                 <th>Duración</th>
                 <th className="num">Versiones</th>
                 <th className="num">Feedback</th>
+                <th>Contrato</th>
+                <th>Placements</th>
                 <th className="num">Fee</th>
+                <th className="num">Ingresos</th>
               </tr>
             </thead>
             <tbody>
@@ -317,7 +358,12 @@ export default function ProjectDetail() {
                     <td className="num">
                       <FeedbackChip item={i} empty="—" />
                     </td>
+                    <td>
+                      <SongContract item={i} project={project} />
+                    </td>
+                    <td>{placementsOf(i).length ? <PlacementMini count={placementsOf(i).length} /> : <span className="text-faint">—</span>}</td>
                     <td className="num">{i.fee ? money(i.fee, project.currency) : '—'}</td>
+                    <td className="num">{incomeByItem.get(i.id) ? money(sumIncome(incomeByItem.get(i.id)!).total) : '—'}</td>
                   </tr>
                 )
               })}
@@ -334,8 +380,9 @@ export default function ProjectDetail() {
           onSave={(description) => pm.update(project.id, { description })}
           coverFallback={<Sleeve title={project.name} seed={project.id} colorKey={project.client_id ?? project.id} subtitle={client?.name} />}
         />}
+      {tab === 'listen' && <ListenPanel links={listen} projectName={project.name} onChange={(l) => saveMeta({ listen: l })} />}
       {tab === 'files' && <ProjectFiles projectId={project.id} items={items} />}
-      {tab === 'finance' && <ProjectFinance projectId={project.id} budget={project.budget} currency={project.currency} items={items} />}
+      {tab === 'finance' && <ProjectFinance project={project} items={items} income={income} onOpenCue={(cid) => setCue(cid)} />}
       {tab === 'activity' && (
         <Card className="p-5">
           {activity.filter((a) => a.project_id === project.id).length ? (
@@ -360,12 +407,32 @@ export default function ProjectDetail() {
 
       <ItemDrawer item={openItem} project={project} onClose={() => setCue(null)} />
       <ProjectFormModal open={editing} onOpenChange={setEditing} initial={project} />
+      <ContractModal
+        open={contractOpen}
+        onOpenChange={setContractOpen}
+        title={`Contrato de «${project.name}»`}
+        value={meta.contract}
+        onSave={(c) => saveMeta({ contract: c })}
+        files={files}
+        target={{ entity_type: 'project', entity_id: project.id, project_id: project.id }}
+      />
       <BulkAddModal open={bulk} onOpenChange={setBulk} labelPlural={labelPlural} onAdd={(titles) => actions.create(titles)} />
     </div>
   )
 }
 
-function ItemCard({ item, files, showStatus, dragging, onOpen, currency }: { item: Item; files: FileRow[]; showStatus: boolean; dragging?: boolean; onOpen: () => void; currency: string }) {
+function SongContract({ item, project }: { item: Item; project: Project }) {
+  const { contract, inherited } = contractOf(item, project)
+  if (!contract) return <span className="text-faint">—</span>
+  return (
+    <Badge tone={contract.status === 'signed' ? 'success' : 'warning'} className={cn(inherited && 'opacity-70')}>
+      {contract.status === 'signed' ? 'Firmado' : 'Por firmar'}
+      {inherited ? ' (proyecto)' : ''}
+    </Badge>
+  )
+}
+
+function ItemCard({ item, project, files, showStatus, dragging, onOpen, currency }: { item: Item; project: Project; files: FileRow[]; showStatus: boolean; dragging?: boolean; onOpen: () => void; currency: string }) {
   const { idx } = useWorkflowIndex()
   const st = item.status_id ? idx.statusById.get(item.status_id) : undefined
   const stage = st ? idx.stageById.get(st.stage_id) : undefined
@@ -373,6 +440,9 @@ function ItemCard({ item, files, showStatus, dragging, onOpen, currency }: { ite
   const lastV = versions.length ? Math.max(...versions.map((v) => v.version ?? 1)) : 0
   const briefs = files.filter((f) => f.kind === 'brief').length
   const due = daysUntil(item.due_date)
+  const placements = placementsOf(item).length
+  const own = contractOf(item, project)
+  const songContract = own.inherited ? null : own.contract
   return (
     <div
       onClick={() => !dragging && onOpen()}
@@ -383,13 +453,22 @@ function ItemCard({ item, files, showStatus, dragging, onOpen, currency }: { ite
         {item.number != null && <span className="mt-px text-[12px] text-faint tabular">{String(item.number).padStart(2, '0')}</span>}
         <span className="flex-1 text-[13px] font-medium leading-snug">{item.title}</span>
       </div>
-      {showStatus && st && (
-        <div className="mt-2">
-          <Badge tone={toneOf(stage?.color)} className="h-5 max-w-full text-[11px]">
-            <span className="min-w-0 truncate" title={st.name}>
-              {st.name}
+      {((showStatus && st) || placements > 0 || songContract) && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {showStatus && st && (
+            <Badge tone={toneOf(stage?.color)} className="h-5 max-w-full text-[11px]">
+              <span className="min-w-0 truncate" title={st.name}>
+                {st.name}
+              </span>
+            </Badge>
+          )}
+          <PlacementMini count={placements} />
+          {songContract && (
+            <span className={cn('inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[11px] font-semibold', songContract.status === 'signed' ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')} title={songContract.status === 'signed' ? 'Contrato firmado' : 'Contrato pendiente de firma'}>
+              <FileSignature className="size-3" />
+              {songContract.status === 'signed' ? 'Firmado' : 'Por firmar'}
             </span>
-          </Badge>
+          )}
         </div>
       )}
       {(item.due_date || lastV > 0 || briefs > 0 || item.fee || item.duration || feedbackCounts(item).total > 0) && (
@@ -528,29 +607,84 @@ function ProjectFiles({ projectId, items }: { projectId: string; items: Item[] }
   )
 }
 
-function ProjectFinance({ projectId, budget, currency, items }: { projectId: string; budget: number | null; currency: string; items: Item[] }) {
+function ProjectFinance({ project, items, income, onOpenCue }: { project: Project; items: Item[]; income: IncomeEntry[]; onOpenCue: (id: string) => void }) {
   const nav = useNavigate()
   const { rows: docs } = useRows('sales_docs')
   const { rows: expenses } = useRows('expenses')
   const { rows: movements } = useRows('movements')
-  const { settings } = useSettings()
+  const projectId = project.id
+  const { budget, currency } = project
   const today = new Date().toISOString().slice(0, 10)
-  const pdocs = docs.filter((d) => d.project_id === projectId).sort((a, b) => b.issue_date.localeCompare(a.issue_date))
-  const income = pdocs.filter(isIncomeDoc)
-  const invoiced = income.reduce((s, d) => s + docTotals(d).baseEur, 0)
-  const collected = income.reduce((s, d) => s + docPayState(d, movements, today).paid * Number(d.exchange_rate || 1), 0)
+  const totals = sumIncome(income)
+  // Facturas del proyecto: las suyas (presupuestos incluidos) y las que tienen alguna línea vinculada.
+  const linked = new Set(income.map((e) => e.doc.id))
+  const pdocs = docs.filter((d) => d.project_id === projectId || linked.has(d.id)).sort((a, b) => b.issue_date.localeCompare(a.issue_date))
+  const shareOf = (docId: string) => income.filter((e) => e.doc.id === docId).reduce((s, e) => s + e.amount, 0)
+  // Cobrado: la parte cobrada de cada factura, en proporción a lo que corresponde a este proyecto.
+  const collected = pdocs.reduce((s, d) => {
+    const base = docTotals(d).baseEur
+    const share = shareOf(d.id)
+    if (!base || !share) return s
+    return s + docPayState(d, movements, today).paid * Number(d.exchange_rate || 1) * (share / base)
+  }, 0)
   const pexp = expenses.filter((e) => e.project_id === projectId && !e.recurrence)
   const spent = pexp.reduce((s, e) => s + expenseTotals(e).baseEur, 0)
   const fees = items.reduce((s, i) => s + Number(i.fee || 0), 0)
-  void settings
+  const byItem = incomeBy(income, 'itemId')
+  const songRows = items
+    .map((i) => ({ i, t: sumIncome(byItem.get(i.id) ?? []), placements: placementsOf(i).length }))
+    .filter((r) => r.t.total !== 0 || r.placements > 0)
+    .sort((a, b) => b.t.total - a.t.total)
+  const albumOnly = sumIncome(income.filter((e) => !e.itemId))
+  const title = new Map(items.map((i) => [i.id, i.title]))
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Presupuesto" value={money(budget || fees, currency)} hint={budget ? 'Acordado' : fees ? 'Suma de fees de cues' : 'Sin presupuesto'} />
-        <Stat label="Facturado (base)" value={money(invoiced)} hint={budget ? `${Math.round((invoiced / budget) * 100)} % del presupuesto` : undefined} />
-        <Stat label="Cobrado" value={money(collected)} hint={invoiced ? `Pendiente ${money(Math.max(0, invoiced - collected))}` : undefined} />
-        <Stat label="Rentabilidad" value={money(invoiced - spent)} hint={`Gastos vinculados ${money(spent)}`} tone={invoiced - spent >= 0 ? 'success' : 'danger'} />
+        <Stat label="Ingresos (base)" value={money(totals.total)} hint={totals.total ? `Licencias ${money(totals.licenses)} · royalties ${money(totals.royalties)}` : budget ? undefined : 'Nada vinculado todavía'} />
+        <Stat label="Cobrado" value={money(collected)} hint={totals.total ? `Pendiente ${money(Math.max(0, totals.total - collected))}` : undefined} />
+        <Stat label="Rentabilidad" value={money(totals.total - spent)} hint={`Gastos vinculados ${money(spent)}`} tone={totals.total - spent >= 0 ? 'success' : 'danger'} />
       </div>
+      <Card>
+        <CardHeader title="Ingresos por canción" subtitle="Licencias, sincronizaciones y royalties que has vinculado a cada canción o al álbum entero" />
+        {songRows.length || albumOnly.total ? (
+          <Table compact>
+            <thead>
+              <tr>
+                <th>Canción</th>
+                <th>Placements</th>
+                <th className="num">Licencias y trabajos</th>
+                <th className="num">Royalties y derechos</th>
+                <th className="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {songRows.map(({ i, t, placements }) => (
+                <tr key={i.id} className="cursor-pointer" onClick={() => onOpenCue(i.id)}>
+                  <td className="font-medium">{i.title}</td>
+                  <td>{placements ? <PlacementMini count={placements} /> : <span className="text-faint">—</span>}</td>
+                  <td className="num">{t.licenses ? money(t.licenses) : '—'}</td>
+                  <td className="num">{t.royalties ? money(t.royalties) : '—'}</td>
+                  <td className="num font-semibold">{money(t.total)}</td>
+                </tr>
+              ))}
+              {albumOnly.total !== 0 && (
+                <tr>
+                  <td className="text-muted">Todo el proyecto (sin canción concreta)</td>
+                  <td />
+                  <td className="num">{albumOnly.licenses ? money(albumOnly.licenses) : '—'}</td>
+                  <td className="num">{albumOnly.royalties ? money(albumOnly.royalties) : '—'}</td>
+                  <td className="num font-semibold">{money(albumOnly.total)}</td>
+                </tr>
+              )}
+            </tbody>
+          </Table>
+        ) : (
+          <p className="px-4 pb-5 text-[13px] text-faint">
+            Aún no hay ingresos vinculados. Al crear una factura o liquidación, elige este proyecto o asigna cada línea a su canción (útil para repartir una liquidación de royalties entre varios álbumes). También puedes elegir la factura dentro de un placement.
+          </p>
+        )}
+      </Card>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader
@@ -572,13 +706,21 @@ function ProjectFinance({ projectId, budget, currency, items }: { projectId: str
                 {pdocs.map((d) => {
                   const ps = docPayState(d, movements, today)
                   const st = d.doc_type === 'quote' || d.doc_type === 'proforma' ? QUOTE_STATE[d.status] : PAY_STATE[ps.state]
+                  const share = shareOf(d.id)
+                  const partial = share !== 0 && Math.abs(share - docTotals(d).baseEur) > 0.01
                   return (
                     <tr key={d.id} className="cursor-pointer" onClick={() => nav(`/ventas/${d.id}`)}>
                       <td className="mono">{d.code ?? 'Borrador'}</td>
                       <td className="text-muted">{DOC_TYPE[d.doc_type].label}</td>
                       <td>{st && <Badge tone={st.tone}>{st.label}</Badge>}</td>
                       <td className="num">
-                        <Money value={docTotals(d).total} currency={d.currency} />
+                        {partial ? (
+                          <span title={`De esta factura, ${money(share)} corresponden a este proyecto`}>
+                            {money(share)} <span className="text-[11px] text-faint">de {money(docTotals(d).baseEur)}</span>
+                          </span>
+                        ) : (
+                          <Money value={docTotals(d).total} currency={d.currency} />
+                        )}
                       </td>
                     </tr>
                   )
@@ -618,6 +760,14 @@ function ProjectFinance({ projectId, budget, currency, items }: { projectId: str
           )}
         </Card>
       </div>
+      {income.length > 0 && (
+        <Card>
+          <CardHeader title="Detalle de ingresos" subtitle="Cada línea de factura que cuenta para este proyecto" />
+          <div className="px-3 pb-3">
+            <IncomeLines entries={income} empty={null} showItem={(iid) => (iid ? (title.get(iid) ?? null) : null)} />
+          </div>
+        </Card>
+      )}
     </div>
   )
 }

@@ -14,6 +14,7 @@ import { downloadBlob, downloadCsv } from '@/lib/csv'
 import { fmtDate, fmtShort, money, num, round2, todayISO } from '@/lib/format'
 import { PAY_STATE } from '@/lib/labels'
 import { reserveYear } from '@/lib/reserve'
+import { ROYALTY_CATS } from '@/lib/catalog'
 import { docPayState, docReserve, docTotals, type DocTotals, type PayState } from '@/lib/tax'
 import type { Contact, SalesDoc } from '@/lib/types'
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageHeader, PageSkeleton, SearchInput, Select, Stat, type Tone } from '@/components/ui'
@@ -38,8 +39,6 @@ const KIND: Record<string, { label: string; icon: React.ReactNode; tone: Tone }>
   credit_note: { label: 'Rectificativa', icon: <RotateCcw />, tone: 'warning' },
 }
 const kindOf = (t: string) => KIND[t] ?? KIND.invoice
-/** Categorías que se pintan como «royalties y derechos» en el gráfico. */
-const ROYALTY_CATS = new Set(['royalties_editoriales', 'derechos_autor', 'streaming'])
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 export default function Income() {

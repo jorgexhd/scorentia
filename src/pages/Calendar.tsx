@@ -7,6 +7,7 @@ import { useRows } from '@/hooks/useData'
 import { useFinance, useWorkflowIndex } from '@/hooks/useDomain'
 import { capFirst, cn, isoDate, money, todayISO } from '@/lib/format'
 import { itemStage, projectStage } from '@/lib/projects'
+import { contactMeta, w8benExpiry } from '@/lib/catalog'
 import { docPayState, expensePayState, isIncomeDoc, isRealExpense, taxDeadlines } from '@/lib/tax'
 import { Button, Card, PageHeader, PageSkeleton } from '@/components/ui'
 
@@ -76,6 +77,10 @@ export default function Calendar() {
     for (const dl of [...taxDeadlines(y - 1), ...taxDeadlines(y)]) {
       const key = dl.q ? `303-${dl.year}-${dl.q}` : dl.models.includes('347') ? `347-${dl.year}` : null
       list.push({ id: dl.date + dl.title, kind: 'tax', date: dl.date, title: `Modelos ${dl.models.slice(0, 4).join(', ')}${dl.models.length > 4 ? '…' : ''}`, sub: `${dl.title} · ${dl.period}`, href: '/impuestos', overdue: !!key && !ctx.settings.filings[key] && dl.date < today && dl.date > `${y - 1}-06-01` })
+    }
+    for (const c of ctx.contacts) {
+      const until = w8benExpiry(contactMeta(c).w8ben_signed)
+      if (until) list.push({ id: `w8ben-${c.id}`, kind: 'tax', date: until, title: `Caduca el W-8BEN de ${c.name}`, sub: 'Fírmalo de nuevo antes de esta fecha', href: `/contactos/${c.id}`, overdue: until < today })
     }
     return list
   }, [projects, items, ctx, idx, today, month])

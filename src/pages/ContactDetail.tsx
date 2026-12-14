@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, FileSignature, FileText, Globe, Globe2, Mail, MoreHorizontal, Pencil, Phone, Plus, Receipt } from 'lucide-react'
+import { ArrowLeft, FileSignature, FileText, Globe, Mail, MoreHorizontal, Pencil, Phone, Plus, Receipt } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useWorkflowIndex } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
@@ -12,7 +12,8 @@ import { docPayState, docReserve, docTotals, expensePayState, expenseTotals, isI
 import { Badge, Button, Card, CardHeader, EmptyState, Money, PageSkeleton, Progress, Stat, Table, Tabs, toneOf } from '@/components/ui'
 import { Menu, useConfirm } from '@/components/ui/overlay'
 import { ContactFormModal } from '@/components/ContactForm'
-import { DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
+import { FilePreview } from '@/components/files'
+import { ForeignTaxCard } from '@/components/finance/UsForms'
 import type { FileRow } from '@/lib/types'
 import { Avatar } from './Contacts'
 
@@ -28,7 +29,6 @@ export default function ContactDetail() {
   const { rows: items } = useRows('items')
   const { rows: movements } = useRows('movements')
   const { rows: files } = useRows('files')
-  const { upload } = useFileActions()
   const [preview, setPreview] = useState<FileRow | null>(null)
   const { idx } = useWorkflowIndex()
   const { settings } = useSettings()
@@ -82,17 +82,6 @@ export default function ContactDetail() {
 
   const regime = contactRegime(c)
   const contactFiles = files.filter((f) => f.entity_type === 'contact' && f.entity_id === c.id)
-  const withheldByYear = Object.values(
-    data.income
-      .filter((x) => !['draft', 'cancelled'].includes(x.d.status))
-      .reduce<Record<string, { year: string; base: number; withheld: number }>>((acc, x) => {
-        const y = x.d.issue_date.slice(0, 4)
-        const cur = (acc[y] ??= { year: y, base: 0, withheld: 0 })
-        cur.base += x.t.baseEur
-        cur.withheld += x.t.withholdingEur
-        return acc
-      }, {}),
-  ).sort((a, b) => b.year.localeCompare(a.year))
   const isClient = c.kind !== 'supplier'
   const isSupplier = c.kind !== 'client'
   const docLink = (d: { id: string }) => `/ventas/${d.id}`
@@ -275,65 +264,7 @@ export default function ContactDetail() {
                 <p className="mx-4 mb-4 rounded-control bg-danger-soft px-3 py-2 text-[12px] text-text">Falta el NIF-IVA intracomunitario: es obligatorio para facturar sin IVA y declararlo en el modelo 349.</p>
               )}
             </Card>
-            {regime === 'export' && isClient && (
-              <Card>
-                <CardHeader title={c.country === 'US' ? 'EE. UU.: W-8BEN y retenciones' : 'Retenciones en origen'} subtitle="Lo que te puedan retener en su país" />
-                <div className="space-y-4 px-4 pb-4 text-[13px] leading-relaxed">
-                  <ul className="space-y-2 text-muted">
-                    {c.country === 'US' ? (
-                      <>
-                        <li className="flex gap-2">
-                          <Globe2 className="mt-0.5 size-4 shrink-0 text-faint" />
-                          <span>
-                            Con el <strong className="font-medium text-text">W-8BEN</strong> en vigor, el convenio España–EE. UU. deja tus royalties sin retención allí (0 %). Sin él, te retienen el 30 %. Caduca el 31 de diciembre del tercer año después de firmarlo (firmado en 2024 → vale hasta el 31/12/2027).
-                          </span>
-                        </li>
-                        <li className="flex gap-2">
-                          <FileText className="mt-0.5 size-4 shrink-0 text-faint" />
-                          <span>
-                            El resumen anual que te mandan es el <strong className="font-medium text-text">1042-S</strong>. Mira la casilla 7a, «Federal tax withheld»: si es 0 (lo normal), no hay nada que hacer. Si hay importe, apúntalo en la factura de ese pago («Impuesto retenido en EE. UU.») y se descuenta en tu renta.
-                          </span>
-                        </li>
-                      </>
-                    ) : (
-                      <li className="flex gap-2">
-                        <Globe2 className="mt-0.5 size-4 shrink-0 text-faint" />
-                        <span>Si este pagador te descuenta impuestos en su país, apúntalo en la factura («Impuesto retenido en origen») con el certificado que te envíe: se descuenta en tu renta como doble imposición.</span>
-                      </li>
-                    )}
-                  </ul>
-                  {withheldByYear.length > 0 && (
-                    <div className="overflow-hidden rounded-control border border-border-soft">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Año</th>
-                            <th className="num">Facturado</th>
-                            <th className="num">Retenido anotado</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {withheldByYear.map((y) => (
-                            <tr key={y.year}>
-                              <td>{y.year}</td>
-                              <td className="num amount">{money(y.base)}</td>
-                              <td className={cn('num amount', y.withheld ? 'text-warning' : 'text-faint')}>{y.withheld ? money(y.withheld) : '0 €'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    <div className="text-[12px] font-medium text-muted">Documentos (opcional): W-8BEN, 1042-S…</div>
-                    {contactFiles.map((f) => (
-                      <FileLine key={f.id} file={f} onPreview={setPreview} />
-                    ))}
-                    <DropZone compact label="Guardar W-8BEN o 1042-S" onFiles={(fs) => fs.forEach((f) => upload(f, { entity_type: 'contact', entity_id: c.id, kind: 'other' }))} />
-                  </div>
-                </div>
-              </Card>
-            )}
+            {regime === 'export' && isClient && <ForeignTaxCard c={c} income={data.income} files={contactFiles} onPreview={setPreview} />}
             {data.myDocs.length > 0 && (
               <Card className="overflow-hidden">
                 <CardHeader title="Últimas ventas" action={<Button variant="ghost" size="sm" onClick={() => setTab('docs')}>Ver todas</Button>} />

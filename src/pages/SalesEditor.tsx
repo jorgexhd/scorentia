@@ -83,7 +83,7 @@ export default function SalesEditor() {
         d.currency = project.currency || d.currency
         const its = items.filter((i) => i.project_id === project.id && Number(i.fee) > 0).sort((a, b) => a.position - b.position)
         const base = d.lines[0]
-        if (its.length) d.lines = its.map((i) => newLine(base.vat, base.irpf, { concept: `${project.name} — ${i.title}`, price: Number(i.fee) }))
+        if (its.length) d.lines = its.map((i) => newLine(base.vat, base.irpf, { concept: `${project.name} — ${i.title}`, price: Number(i.fee), item_id: i.id }))
         else if (project.budget) d.lines = [newLine(base.vat, base.irpf, { concept: project.name, price: Number(project.budget) })]
         else d.lines = [newLine(base.vat, base.irpf, { concept: project.name })]
       }
@@ -105,6 +105,16 @@ export default function SalesEditor() {
   const totals = useMemo(() => (doc ? docTotals(doc) : null), [doc])
   const today = todayISO()
   const canSuggest = !!doc && (doc.doc_type === 'invoice' || doc.doc_type === 'credit_note')
+  const linkOptions = useMemo(() => {
+    const byProject = new Map<string, typeof items>()
+    for (const i of items) byProject.set(i.project_id, [...(byProject.get(i.project_id) ?? []), i])
+    return [...projects]
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+      .flatMap((p) => [
+        { value: `p:${p.id}`, label: `Todo el proyecto`, group: p.name },
+        ...(byProject.get(p.id) ?? []).sort((a, b) => a.position - b.position).map((i) => ({ value: `i:${i.id}`, label: i.title, group: p.name })),
+      ])
+  }, [projects, items])
   const suggestion = useMemo(() => (doc && canSuggest ? suggestCode(doc, docs, contact) : null), [doc?.id, doc?.contact_id, doc?.issue_date, canSuggest, docs, contact]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Número sugerido según el pagador (S26T3002…): se rellena solo en facturas nuevas mientras no lo cambies tú.
@@ -214,7 +224,7 @@ export default function SalesEditor() {
     const its = items.filter((i) => i.project_id === project.id).sort((a, b) => a.position - b.position)
     const wf = projectWorkflow(project, idx)
     const base = doc.lines[0] ?? newLine(settings.taxes.vat_default, 0)
-    const lines = its.map((i) => newLine(base.vat, base.irpf, { concept: `${wf?.item_label ?? 'Cue'} — ${i.title}`, price: Number(i.fee || 0) }))
+    const lines = its.map((i) => newLine(base.vat, base.irpf, { concept: `${wf?.item_label ?? 'Cue'} — ${i.title}`, price: Number(i.fee || 0), item_id: i.id }))
     set({ lines: [...doc.lines.filter((l) => l.concept || l.price), ...lines] })
   }
 
@@ -355,17 +365,17 @@ export default function SalesEditor() {
               }
             />
             <div className="overflow-x-auto">
-              <table className="data-table min-w-[760px]">
+              <table className="data-table min-w-[800px] table-fixed">
                 <thead>
                   <tr>
                     <th className="w-6" />
                     <th>Concepto</th>
-                    <th className="num w-20">Cant.</th>
-                    <th className="num w-32">Precio</th>
-                    <th className="num w-20">Dto. %</th>
-                    <th className="w-24">IVA</th>
-                    <th className="w-24">IRPF</th>
-                    <th className="num w-32">Importe</th>
+                    <th className="num w-[68px]">Cant.</th>
+                    <th className="num w-[108px]">Precio</th>
+                    <th className="num w-[68px]">Dto. %</th>
+                    <th className="w-[88px]">IVA</th>
+                    <th className="w-[88px]">IRPF</th>
+                    <th className="num w-[108px]">Importe</th>
                     <th className="w-10" />
                   </tr>
                 </thead>
@@ -378,15 +388,16 @@ export default function SalesEditor() {
                       <td className="py-2">
                         <Input value={l.concept} onChange={(e) => setLine(l.id, { concept: e.target.value })} placeholder="Composición de música original…" aria-label="Concepto" />
                         <input value={l.description ?? ''} onChange={(e) => setLine(l.id, { description: e.target.value })} placeholder="Descripción (opcional)" className="mt-1 w-full bg-transparent px-2.5 text-[12px] text-muted outline-none placeholder:text-faint" aria-label="Descripción" />
+                        {!isQuote && <LineLink line={l} options={linkOptions} onChange={(project_id, item_id) => setLine(l.id, { project_id, item_id })} />}
                       </td>
                       <td className="py-2">
-                        <Input type="number" step="any" value={l.qty} onChange={(e) => setLine(l.id, { qty: Number(e.target.value) })} className="text-right tabular" aria-label="Cantidad" />
+                        <Input type="number" step="any" value={l.qty} onChange={(e) => setLine(l.id, { qty: Number(e.target.value) })} className="px-2 text-right tabular" aria-label="Cantidad" />
                       </td>
                       <td className="py-2">
                         <AmountInput value={l.price} onChange={(n) => setLine(l.id, { price: n })} aria-label="Precio" />
                       </td>
                       <td className="py-2">
-                        <Input type="number" min={0} max={100} value={l.discount || ''} onChange={(e) => setLine(l.id, { discount: Number(e.target.value) })} className="text-right tabular" placeholder="0" aria-label="Descuento" />
+                        <Input type="number" min={0} max={100} value={l.discount || ''} onChange={(e) => setLine(l.id, { discount: Number(e.target.value) })} className="px-2 text-right tabular" placeholder="0" aria-label="Descuento" />
                       </td>
                       <td className="py-2">
                         <Select value={String(l.vat)} onChange={(e) => setLine(l.id, { vat: Number(e.target.value) })} options={VAT_OPTS} aria-label="IVA" />
@@ -594,6 +605,39 @@ function Row({ label, value, muted }: { label: string; value: string; muted?: bo
     <div className={`flex justify-between gap-3 ${muted ? 'text-faint' : ''}`}>
       <span className={muted ? '' : 'text-muted'}>{label}</span>
       <span className="amount">{value}</span>
+    </div>
+  )
+}
+
+/** Vincula una línea a una canción o a un proyecto (para repartir liquidaciones de royalties). */
+function LineLink({ line, options, onChange }: { line: DocLine; options: { value: string; label: string; group: string }[]; onChange: (projectId: string | null, itemId: string | null) => void }) {
+  const value = line.item_id ? `i:${line.item_id}` : line.project_id ? `p:${line.project_id}` : ''
+  const [open, setOpen] = useState(false)
+  if (!value && !open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-1 inline-flex items-center gap-1 whitespace-nowrap px-2.5 text-left text-[12px] text-faint hover:text-accent">
+        <Music2 className="size-3" /> Vincular a canción o proyecto
+      </button>
+    )
+  return (
+    <div className="mt-1 flex items-center gap-1.5 px-1">
+      <Music2 className="size-3.5 shrink-0 text-accent" />
+      <Select
+        autoFocus={open && !value}
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value
+          if (!v) {
+            onChange(null, null)
+            setOpen(false)
+          } else if (v.startsWith('i:')) onChange(null, v.slice(2))
+          else onChange(v.slice(2), null)
+        }}
+        options={options}
+        placeholder="Sin vincular (vale el proyecto de la factura)"
+        className="h-8 text-[12.5px]"
+        aria-label="Canción o proyecto de esta línea"
+      />
     </div>
   )
 }

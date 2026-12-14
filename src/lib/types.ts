@@ -185,6 +185,28 @@ export interface Contact extends BaseRow {
   notes: string | null
   tags: string[]
   active: boolean
+  /** Puede faltar si la base de datos aún no tiene la columna. */
+  meta?: ContactMeta | null
+}
+
+/** Resumen anual de retenciones de EE. UU. (formulario 1042-S, copia B). */
+export interface Form1042 {
+  id: string
+  year: number
+  /** Casilla 2: ingreso bruto de fuente estadounidense, en USD. */
+  gross: number
+  /** Casilla 7a: impuesto federal retenido, en USD. */
+  withheld: number
+  /** Casilla 3b: tipo aplicado (%). */
+  rate?: number | null
+  /** Casilla 1: código de ingreso (12 = otros royalties). */
+  income_code?: string | null
+}
+
+export interface ContactMeta {
+  /** Fecha de firma del W-8BEN vigente. */
+  w8ben_signed?: ISODate | null
+  forms_1042?: Form1042[]
 }
 
 /* ───────────── Proyectos ───────────── */
@@ -227,6 +249,55 @@ export interface Project extends BaseRow {
   color: string | null
   tags: string[]
   position: number
+  meta?: ProjectMeta | null
+}
+
+export type ContractStatus = 'pending' | 'signed'
+
+export interface ContractInfo {
+  status: ContractStatus
+  /** Fecha de firma. */
+  date?: ISODate | null
+  /** Con quién (publisher, sello, productora…), si no es el cliente. */
+  party?: string | null
+  note?: string | null
+}
+
+export interface ListenLink {
+  id: string
+  url: string
+  label?: string | null
+  /** Plataforma de streaming pública o catálogo para la industria (se deduce del enlace si falta). */
+  kind?: 'streaming' | 'industry' | null
+}
+
+export interface ProjectMeta {
+  contract?: ContractInfo | null
+  listen?: ListenLink[]
+}
+
+export type PlacementMedium = 'tv' | 'online' | 'film' | 'trailer' | 'ad' | 'game' | 'radio' | 'other'
+
+export interface Placement {
+  id: string
+  medium: PlacementMedium
+  /** Programa, serie, película, anuncio, vídeo… */
+  production: string
+  /** Cadena o plataforma (Netflix, Antena 3, YouTube…). */
+  outlet?: string | null
+  /** Fecha de emisión o publicación. */
+  date?: ISODate | null
+  territory?: string | null
+  url?: string | null
+  note?: string | null
+  /** Factura o liquidación que lo cobra. */
+  doc_id?: UUID | null
+}
+
+export interface ItemMeta {
+  /** Contrato propio de la canción (si no, vale el del proyecto). */
+  contract?: ContractInfo | null
+  placements?: Placement[]
 }
 
 export interface Item extends BaseRow {
@@ -247,6 +318,7 @@ export interface Item extends BaseRow {
   completed_at: string | null
   /** Rondas de feedback del cliente/publisher, con sus puntos marcables. */
   feedback?: FeedbackRound[] | null
+  meta?: ItemMeta | null
 }
 
 export interface FeedbackPoint {
@@ -300,6 +372,9 @@ export interface DocLine {
   discount: number // %
   vat: number // %
   irpf: number // %
+  /** Proyecto o canción que genera este ingreso (si no, vale el proyecto de la factura). */
+  project_id?: UUID | null
+  item_id?: UUID | null
 }
 
 export interface DocMeta {
@@ -474,18 +549,18 @@ export const TABLE_COLUMNS: Record<TableName, readonly string[]> = {
   contacts: [
     ...base, 'kind', 'name', 'legal_name', 'tax_id', 'vat_number', 'country', 'is_company', 'address', 'city',
     'postal_code', 'province', 'email', 'phone', 'website', 'contact_person', 'currency', 'language', 'payment_days',
-    'iban', 'tax_regime', 'default_irpf', 'notes', 'tags', 'active',
+    'iban', 'tax_regime', 'default_irpf', 'notes', 'tags', 'active', 'meta',
   ],
   stages: [...base, 'name', 'color', 'position', 'is_done'],
   workflows: [...base, 'name', 'description', 'item_label', 'item_label_plural', 'is_default', 'position'],
   workflow_statuses: [...base, 'workflow_id', 'stage_id', 'name', 'position'],
   projects: [
     ...base, 'name', 'client_id', 'workflow_id', 'type', 'stage_override', 'archived', 'budget', 'currency',
-    'start_date', 'due_date', 'description', 'color', 'tags', 'position',
+    'start_date', 'due_date', 'description', 'color', 'tags', 'position', 'meta',
   ],
   items: [
     ...base, 'project_id', 'status_id', 'title', 'number', 'position', 'due_date', 'duration', 'bpm', 'musical_key',
-    'fee', 'notes', 'isrc', 'iswc', 'tags', 'completed_at', 'feedback',
+    'fee', 'notes', 'isrc', 'iswc', 'tags', 'completed_at', 'feedback', 'meta',
   ],
   files: [...base, 'entity_type', 'entity_id', 'project_id', 'kind', 'name', 'path', 'mime', 'size', 'version', 'notes'],
   activity: [...base, 'project_id', 'item_id', 'entity_type', 'entity_id', 'message'],
