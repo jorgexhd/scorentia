@@ -11,7 +11,7 @@ function getPref(): ThemePref {
 function apply(pref: ThemePref) {
   const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#11131B' : '#F7F8FA')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#09090B' : '#F7F7F5')
 }
 
 export function setThemePref(pref: ThemePref) {

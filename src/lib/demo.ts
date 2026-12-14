@@ -94,15 +94,11 @@ export async function loadDemoData() {
     const issue = ago(o.daysAgo)
     const type = o.type ?? 'invoice'
     const year = Number(issue.slice(0, 4))
-    const series = type === 'royalty' ? '' : s.invoicing.series[type as 'invoice' | 'quote']
-    let number: number | null = null
-    let code: string | null = o.code ?? null
-    if (type !== 'royalty') {
-      const k = `${type}-${year}`
-      number = (counters.get(k) ?? 0) + 1
-      counters.set(k, number)
-      code = formatCode(s.invoicing.number_format, series, year, number, s.invoicing.number_padding)
-    }
+    const series = s.invoicing.series[type as 'invoice' | 'quote']
+    const k = `${type}-${year}`
+    const number = (counters.get(k) ?? 0) + 1
+    counters.set(k, number)
+    const code = o.code ?? formatCode(s.invoicing.number_format, series, year, number, s.invoicing.number_padding)
     const doc: SalesDoc = {
       id: uid(),
       doc_type: type,
@@ -112,7 +108,7 @@ export async function loadDemoData() {
       contact_id: o.contact.id!,
       project_id: o.project ?? null,
       issue_date: issue,
-      due_date: type === 'royalty' ? null : format(addDays(new Date(issue), o.contact.payment_days ?? 30), 'yyyy-MM-dd'),
+      due_date: format(addDays(new Date(issue), o.contact.payment_days ?? 30), 'yyyy-MM-dd'),
       status: o.status ?? 'issued',
       currency: o.currency ?? 'EUR',
       exchange_rate: o.rate ?? 1,
@@ -144,7 +140,7 @@ export async function loadDemoData() {
   invoice({ contact: pixel, daysAgo: 48, lines: [line('OST «Moss & Iron» — milestone 2 (combat system)', 4500, 0, 0)], regime: 'eu_reverse', paidAfter: null, project: pGame })
   invoice({ contact: northbeam, daysAgo: 20, lines: [line('Epic Hybrid Vol. 3 — 50 % advance', 3000, 0, 0)], regime: 'export', currency: 'USD', rate: 0.86, paidAfter: null, project: pAlbum, category: 'libreria' })
   invoice({ contact: faro, daysAgo: 6, type: 'quote', status: 'sent', lines: [line('Tráiler «Las horas quietas» — teaser 1:10', 1400, 21, irpf), line('Spot TV 0:30', 700, 21, irpf), line('Versión redes 0:15', 300, 21, irpf)], regime: 'national', project: pTrailer })
-  invoice({ contact: northbeam, daysAgo: 70, type: 'royalty', lines: [line('Royalties editoriales — sync placements', 640, 0, 0)], regime: 'export', currency: 'USD', rate: 0.9, paidAfter: 3, category: 'royalties_editoriales', code: 'NB-2H', meta: { period: '1.er semestre', right_type: 'sync', gross: 800, commission: 160, territory: 'Mundial', works: 'Rise of the Ninth, Iron Requiem' } })
+  invoice({ contact: northbeam, daysAgo: 70, lines: [line('Royalties editoriales — sync placements', 640, 0, 0)], regime: 'export', currency: 'USD', rate: 0.9, paidAfter: 3, category: 'royalties_editoriales', code: 'NB-2H', meta: { period: '1.er semestre', right_type: 'sync', gross: 800, commission: 160, territory: 'Mundial', works: 'Rise of the Ninth, Iron Requiem' } })
   await db.insertMany('sales_docs', docs)
 
   /* ── Gastos ── */

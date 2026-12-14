@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn, money, num, parseAmount } from '@/lib/format'
 
@@ -8,8 +8,8 @@ type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle'
 type BtnSize = 'sm' | 'md' | 'icon' | 'icon-sm'
 
 const variants: Record<BtnVariant, string> = {
-  primary: 'bg-accent text-on-accent hover:brightness-110 active:brightness-95 font-medium',
-  secondary: 'bg-panel border border-border text-text hover:bg-hover',
+  primary: 'bg-ink text-on-ink hover:opacity-[0.88] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.12)]',
+  secondary: 'bg-panel border border-border text-text hover:bg-hover font-medium',
   ghost: 'text-muted hover:text-text hover:bg-hover',
   subtle: 'bg-raised text-text hover:bg-hover',
   danger: 'bg-panel border border-border text-danger hover:bg-danger-soft',
@@ -38,7 +38,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center rounded-btn whitespace-nowrap select-none transition-[background,filter,color,border-color] duration-150 ease-out disabled:opacity-50 disabled:pointer-events-none',
+        'press inline-flex items-center rounded-btn whitespace-nowrap select-none disabled:opacity-50 disabled:pointer-events-none',
         variants[variant],
         sizes[size],
         className,
@@ -267,7 +267,7 @@ export function CardHeader({ title, subtitle, action, className }: { title: Reac
   return (
     <div className={cn('flex items-start justify-between gap-3 px-4 pt-4 pb-3', className)}>
       <div className="min-w-0">
-        <h3 className="text-[14px] font-semibold">{title}</h3>
+        <h3 className="text-[14px] font-semibold tracking-[-0.01em]">{title}</h3>
         {subtitle && <p className="text-[12px] text-faint mt-0.5">{subtitle}</p>}
       </div>
       {action}
@@ -312,7 +312,7 @@ export function toneOf(color: string | null | undefined): Tone {
 
 export function Badge({ tone = 'neutral', children, dot = true, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
   return (
-    <span className={cn('inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[12px] font-medium whitespace-nowrap', toneClass[tone], className)}>
+    <span className={cn('inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[12px] font-medium whitespace-nowrap', toneClass[tone], className)}>
       {dot && <span className={cn('size-1.5 rounded-full', toneBg[tone])} />}
       {children}
     </span>
@@ -334,7 +334,7 @@ export function Money({ value, currency = 'EUR', className, sign, colored }: { v
 export function Progress({ value, className, tone = 'accent' }: { value: number; className?: string; tone?: Tone }) {
   return (
     <div className={cn('h-1 rounded-full bg-raised overflow-hidden', className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out', toneBg[tone])} style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} />
+      <div className={cn('h-full rounded-full transition-[width] duration-700 ease-[var(--ease-soft)]', toneBg[tone])} style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} />
     </div>
   )
 }
@@ -367,9 +367,36 @@ export function PageSkeleton() {
   )
 }
 
+/** Mide el elemento seleccionado dentro de un contenedor para deslizar una píldora o subrayado hasta él. */
+function useGlide(dep: unknown) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState<{ x: number; w: number; ready: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => {
+      const on = el.querySelector<HTMLElement>('[aria-selected="true"]')
+      setBox((b) => (on ? { x: on.offsetLeft, w: on.offsetWidth, ready: !!b } : null))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [dep])
+  return { ref, box }
+}
+
 export function Segmented<T extends string>({ value, onChange, options, className, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; icon?: ReactNode }[]; className?: string; size?: 'sm' | 'md' }) {
+  const { ref, box } = useGlide(`${value}|${options.length}`)
   return (
-    <div className={cn('inline-flex rounded-btn bg-raised p-0.5', className)} role="tablist">
+    <div ref={ref} className={cn('relative inline-flex rounded-full bg-raised p-[3px]', className)} role="tablist">
+      {box && (
+        <span
+          aria-hidden
+          className={cn('absolute top-[3px] bottom-[3px] left-0 rounded-full bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.08),0_2px_8px_-2px_rgba(0,0,0,0.12)] ring-1 ring-border-soft', box.ready && 'glide')}
+          style={{ width: box.w, transform: `translateX(${box.x}px)` }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}
@@ -378,9 +405,10 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-3 transition-colors duration-150',
+            'relative z-[1] inline-flex items-center gap-1.5 rounded-full px-3 transition-colors duration-200',
             size === 'sm' ? 'h-7 text-[12px]' : 'h-8 text-[13px]',
-            value === o.value ? 'bg-panel text-text shadow-sm' : 'text-muted hover:text-text',
+            value === o.value ? 'text-text font-medium' : 'text-muted hover:text-text',
+            !box && value === o.value && 'bg-panel shadow-sm',
           )}
         >
           {o.icon}
@@ -392,8 +420,9 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
 }
 
 export function Tabs<T extends string>({ value, onChange, tabs, className }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: ReactNode; count?: number }[]; className?: string }) {
+  const { ref, box } = useGlide(`${value}|${tabs.length}`)
   return (
-    <div className={cn('flex gap-1 border-b border-border-soft overflow-x-auto', className)} role="tablist">
+    <div ref={ref} className={cn('relative flex gap-1 border-b border-border-soft overflow-x-auto', className)} role="tablist">
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -401,16 +430,13 @@ export function Tabs<T extends string>({ value, onChange, tabs, className }: { v
           role="tab"
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
-          className={cn(
-            'relative h-10 px-3 text-[13px] whitespace-nowrap transition-colors duration-150',
-            value === t.value ? 'text-text font-medium' : 'text-muted hover:text-text',
-          )}
+          className={cn('relative h-10 px-3 text-[13px] whitespace-nowrap transition-colors duration-200', value === t.value ? 'text-text font-semibold' : 'text-muted hover:text-text')}
         >
           {t.label}
-          {t.count !== undefined && <span className="ml-1.5 text-faint tabular">{t.count}</span>}
-          {value === t.value && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" />}
+          {t.count !== undefined && <span className="ml-1.5 text-faint tabular font-normal">{t.count}</span>}
         </button>
       ))}
+      {box && <span aria-hidden className={cn('absolute bottom-0 left-0 h-[2px] rounded-full bg-ink', box.ready && 'glide')} style={{ width: Math.max(0, box.w - 16), transform: `translateX(${box.x + 8}px)` }} />}
     </div>
   )
 }
@@ -461,7 +487,7 @@ export function PageHeader({ title, subtitle, actions, children, icon, tone = 'a
         <div className="flex min-w-0 items-center gap-3.5">
           {icon && <IconTile icon={icon} tone={tone} size="lg" className="hidden sm:inline-flex" />}
           <div className="min-w-0">
-            <h1 className="text-[26px] md:text-[30px] font-semibold tracking-tight leading-tight">{title}</h1>
+            <h1 className="text-[26px] md:text-[32px] font-bold tracking-[-0.035em] leading-[1.1]">{title}</h1>
             {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
           </div>
         </div>
@@ -497,12 +523,12 @@ export function Stat({
 }) {
   const Comp = onClick ? 'button' : 'div'
   return (
-    <Comp onClick={onClick} className={cn('card p-4 text-left flex flex-col gap-1 min-w-0', onClick && 'hover:border-border transition-colors duration-150', className)}>
+    <Comp onClick={onClick} className={cn('card p-[18px] text-left flex flex-col gap-1 min-w-0', onClick && 'press hover:border-border', className)}>
       <span className="flex items-start justify-between gap-2">
         <span className="text-[12px] text-muted">{label}</span>
         {icon && <IconTile icon={icon} tone={iconTone} size="sm" className="-mt-0.5 -mr-0.5" />}
       </span>
-      <span className="text-[22px] md:text-[24px] font-semibold tracking-tight amount truncate">{value}</span>
+      <span className="text-[22px] md:text-[26px] font-bold tracking-[-0.03em] amount truncate">{value}</span>
       {hint && <span className={cn('text-[12px] truncate', tone ? toneText[tone] : 'text-faint')}>{hint}</span>}
       {children}
     </Comp>

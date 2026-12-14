@@ -14,7 +14,6 @@ import { DEFAULT_SETTINGS, defaultWorkflowSeed } from '@/lib/defaults'
 import { cn, fmtDate, todayISO } from '@/lib/format'
 import { REGION_OPTIONS, reducedRetentionUntil } from '@/lib/irpf'
 import { applyHome, homePcts } from '@/lib/home'
-import { formatCode } from '@/lib/sales'
 import { MIGRATION_TABLE_LABEL, parseMigration, planMigration, runMigration, type MigrationPlan, type MigrationProgress, type ParsedMigration } from '@/lib/migration'
 import { ALL_TABLES, type Category, type RegionId, type SettingsData, type TableName } from '@/lib/types'
 import { Button, Card, CardHeader, Checkbox, Input, Progress, Select, Textarea } from '@/components/ui'
@@ -226,22 +225,12 @@ function ProfileSection() {
 function InvoicingSection() {
   const { draft: v, setDraft, dirty, commit, saving, settings } = useDraft('invoicing')
   const set = (patch: Partial<SettingsData['invoicing']>) => setDraft({ ...v, ...patch })
-  const year = new Date().getFullYear()
   return (
     <>
-      <Section title="Numeración" subtitle="Correlativa por serie y año, sin huecos (requisito legal)">
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Input label="Serie facturas" value={v.series.invoice} onChange={(e) => set({ series: { ...v.series, invoice: e.target.value } })} className="mono" />
-          <Input label="Serie rectificativas" value={v.series.credit_note} onChange={(e) => set({ series: { ...v.series, credit_note: e.target.value } })} className="mono" />
-          <Input label="Serie presupuestos" value={v.series.quote} onChange={(e) => set({ series: { ...v.series, quote: e.target.value } })} className="mono" />
-          <Input label="Serie proformas" value={v.series.proforma} onChange={(e) => set({ series: { ...v.series, proforma: e.target.value } })} className="mono" />
-          <Input label="Formato" value={v.number_format} onChange={(e) => set({ number_format: e.target.value })} className="mono" wrapClass="col-span-2" hint="{S} serie · {YYYY} año · {YY} año corto · {N} número" />
-          <Input label="Dígitos del número" type="number" min={1} max={8} value={v.number_padding} onChange={(e) => set({ number_padding: Math.max(1, Number(e.target.value) || 1) })} />
-          <div className="flex flex-col justify-end">
-            <div className="text-[11px] text-faint">Vista previa</div>
-            <div className="mono mt-1 text-[15px] font-medium">{formatCode(v.number_format, v.series.invoice, year, 1, v.number_padding)}</div>
-          </div>
-        </div>
+      <Section title="Número de factura" subtitle="Cada factura lleva las iniciales de su pagador">
+        <p className="max-w-2xl text-[13px] leading-relaxed text-muted">
+          No hay una serie fija: al crear una factura, el número se rellena solo con la pauta que ya usas para ese pagador (iniciales + año + T + trimestre + correlativo, p. ej. <span className="mono text-text">S26T3002</span>). Puedes escribir el que quieras y cambiarlo después; la app solo avisa si se repite.
+        </p>
       </Section>
       <Section title="Valores por defecto">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

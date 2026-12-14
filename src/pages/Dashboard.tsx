@@ -296,7 +296,7 @@ export default function Dashboard() {
             <ul className="divide-y divide-border-soft border-t border-border-soft">
               {d.receivables.slice(0, 7).map(({ doc, pay, c }) => (
                 <li key={doc.id}>
-                  <Link to={doc.doc_type === 'royalty' ? `/facturas?ver=${doc.id}` : `/ventas/${doc.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
+                  <Link to={`/ventas/${doc.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
                     <Avatar name={c?.name ?? '?'} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] font-medium">{c?.name ?? 'Sin cliente'}</div>

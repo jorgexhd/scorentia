@@ -1,36 +1,43 @@
-/* scorentia. — tokens de diseño (Design System v1.0)
-   Centralizados aquí: no repetir valores hexadecimales en las vistas. */
+/* scorentia. — tokens de diseño (v2 · sistema D3 Motion)
+   Superficies neutras sin tinte, «tinta» para los controles principales y un único azul de señal
+   para foco, selección y enlaces. Centralizados aquí: no repetir valores hexadecimales en las vistas. */
 :root,
 [data-theme="dark"] {
-  --canvas: #11131b;
-  --panel: #191c27;
-  --raised: #222634;
-  --hover: #252a39;
-  --border: #343949;
-  --border-soft: #2a2e3d;
-  --text: #f6f5f1;
-  --muted: #b5bac7;
-  --faint: #8a90a0;
-  --accent: #bfa67a;
-  --accent-soft: rgba(191, 166, 122, 0.16);
-  --on-accent: #11131b;
-  --success: #3fd08f;
-  --success-soft: rgba(63, 208, 143, 0.16);
-  --warning: #ffb648;
-  --warning-soft: rgba(255, 182, 72, 0.16);
-  --danger: #ff7a85;
-  --danger-soft: rgba(255, 122, 133, 0.16);
-  --info: #6f9bff;
-  --info-soft: rgba(111, 155, 255, 0.17);
-  --violet: #b392ff;
-  --violet-soft: rgba(179, 146, 255, 0.17);
+  --canvas: #09090b;
+  --panel: #141417;
+  --raised: #1c1c20;
+  --hover: rgba(255, 255, 255, 0.055);
+  --border: rgba(255, 255, 255, 0.14);
+  --border-soft: rgba(255, 255, 255, 0.08);
+  --text: #f4f4f5;
+  --muted: #9095a2;
+  --faint: #6e7383;
+  /* Tinta: botones principales y controles neutros */
+  --ink: #f4f4f5;
+  --on-ink: #141416;
+  /* Azul de señal */
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --on-accent: #ffffff;
+  /* Acentos por dominio: esmeralda (dinero), ámbar, rosa, cielo, violeta */
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.14);
+  --info: #38bdf8;
+  --info-soft: rgba(56, 189, 248, 0.14);
+  --violet: #a78bfa;
+  --violet-soft: rgba(167, 139, 250, 0.15);
   /* Series de gráficos (validadas: banda de luminosidad, croma, daltonismo y contraste) */
-  --chart-1: #bf9145;
-  --chart-2: #7896e0;
-  --overlay: rgba(6, 7, 11, 0.62);
-  --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --chart-1: #3b82f6;
+  --chart-2: #dc7a2e;
+  --overlay: rgba(0, 0, 0, 0.58);
+  --shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   --date-icon-filter: invert(1);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B5BAC7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239095A2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   /* Pinturas para portadas generadas y etiquetas (texto blanco encima: contraste ≥ 4,2:1) */
   --paint-1: #2f4cf0;
@@ -46,7 +53,7 @@
   --paint-11: #00708f;
   --paint-12: #9d2bb0;
 
-  --font-ui: "Inter Variable", Inter, system-ui, -apple-system, "SF Pro Text", sans-serif;
+  --font-ui: "Plus Jakarta Sans Variable", "Inter Variable", Inter, system-ui, -apple-system, "SF Pro Text", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   --space-1: 4px;
   --space-2: 8px;
@@ -58,35 +65,42 @@
   --sidebar: 240px;
   --header: 56px;
   --motion-fast: 150ms;
+  /* Muelles del sistema como curvas CSS: «spring» (rebote ~12 %) para recorridos físicos,
+     «soft» (sin rebote) para fundidos, hojas y cambios grandes. */
+  --ease-spring: linear(0, 0.039, 0.138, 0.273, 0.424, 0.576, 0.717, 0.839, 0.939, 1.016, 1.07, 1.104, 1.121, 1.124, 1.117, 1.103, 1.085, 1.066, 1.047, 1.03, 1.015, 1.003, 0.994, 0.988, 0.984, 0.983, 0.983, 0.984, 0.986, 0.988, 0.99, 0.993, 0.995, 0.997, 0.998, 0.999, 1);
+  --ease-soft: linear(0, 0.035, 0.117, 0.22, 0.328, 0.431, 0.526, 0.61, 0.682, 0.743, 0.794, 0.836, 0.87, 0.898, 0.921, 0.939, 0.954, 0.965, 0.974, 0.982, 0.987, 0.992, 0.995, 0.998, 1);
 }
 
 [data-theme="light"] {
-  --canvas: #f7f8fa;
+  --canvas: #f7f7f5;
   --panel: #ffffff;
-  --raised: #eef1f5;
-  --hover: #f1f3f7;
-  --border: #d6dae2;
-  --border-soft: #e4e7ed;
-  --text: #171923;
-  --muted: #525969;
-  --faint: #6b7282;
-  --accent: #785b2d;
-  --accent-soft: rgba(120, 91, 45, 0.12);
+  --raised: #f1f1ee;
+  --hover: rgba(0, 0, 0, 0.04);
+  --border: rgba(0, 0, 0, 0.12);
+  --border-soft: rgba(0, 0, 0, 0.07);
+  --text: #141416;
+  --muted: #5c5c58;
+  --faint: #7c7c78;
+  --ink: #141416;
+  --on-ink: #ffffff;
+  --accent: #2f5bff;
+  --accent-soft: #eef2ff;
   --on-accent: #ffffff;
-  --success: #0f7a47;
-  --success-soft: rgba(15, 122, 71, 0.12);
-  --warning: #b25400;
-  --warning-soft: rgba(230, 120, 0, 0.14);
-  --danger: #c4243a;
-  --danger-soft: rgba(196, 36, 58, 0.11);
-  --info: #2455d8;
-  --info-soft: rgba(36, 85, 216, 0.11);
-  --violet: #6b2fd6;
-  --violet-soft: rgba(107, 47, 214, 0.11);
-  --chart-1: #a8792c;
-  --chart-2: #4a6cc2;
-  --overlay: rgba(23, 25, 35, 0.32);
-  --shadow: 0 12px 40px rgba(23, 25, 35, 0.14);
+  --success: #047857;
+  --success-soft: rgba(5, 150, 105, 0.11);
+  --warning: #b45309;
+  --warning-soft: rgba(245, 158, 11, 0.15);
+  --danger: #e11d48;
+  --danger-soft: rgba(225, 29, 72, 0.09);
+  --info: #0369a1;
+  --info-soft: rgba(14, 165, 233, 0.12);
+  --violet: #6d28d9;
+  --violet-soft: rgba(109, 40, 217, 0.09);
+  --chart-1: #2f5bff;
+  --chart-2: #d06a1e;
+  --overlay: rgba(20, 20, 22, 0.26);
+  --shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -4px rgba(0, 0, 0, 0.06);
   --date-icon-filter: none;
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525969' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235C5C58' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }

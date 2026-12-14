@@ -19,7 +19,6 @@ export function buildAiSummary(ctx: FinanceCtx, f: Forecast, advice: Advice[]) {
   const byZone: Record<string, { base: number; withRetention: number; docs: number }> = {}
   const byCategory: Record<string, number> = {}
   const catName = new Map(s.income_categories.map((c) => [c.id, c.name]))
-  let royaltyDocs = 0
   for (const d of incomeDocsIn(ctx, range)) {
     const t = docTotals(d)
     const c = d.contact_id ? contacts.get(d.contact_id) : undefined
@@ -30,7 +29,6 @@ export function buildAiSummary(ctx: FinanceCtx, f: Forecast, advice: Advice[]) {
     z.docs++
     const cat = catName.get(d.category ?? '') ?? 'Sin categoría'
     byCategory[cat] = (byCategory[cat] ?? 0) + t.baseEur
-    if (d.doc_type === 'royalty') royaltyDocs++
   }
   const expCat = new Map(s.expense_categories.map((c) => [c.id, c.name]))
   const expensesByCategory: Record<string, number> = {}
@@ -71,7 +69,6 @@ export function buildAiSummary(ctx: FinanceCtx, f: Forecast, advice: Advice[]) {
         Object.entries(byZone).map(([k, v]) => [k, { base: r0(v.base), conRetencion: r0(v.withRetention), documentos: v.docs }]),
       ),
       porCategoria: roundObj(byCategory),
-      liquidacionesDeRoyalties: royaltyDocs,
       retencionesDeClientes: r0(f.projected.retenciones),
       impuestosRetenidosEnElExtranjero: r0(f.projected.extranjeras),
       añoAnterior: { ingresos: r0(prev.ingresos), gastos: r0(prev.gastos), conRetencion: r0(prev.conRetencion) },

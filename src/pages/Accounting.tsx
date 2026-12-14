@@ -180,7 +180,7 @@ export default function Accounting() {
               </thead>
               <tbody>
                 {incomeRows.map(({ d, t, c }) => (
-                  <tr key={d.id} className="cursor-pointer" onClick={() => nav(d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`)}>
+                  <tr key={d.id} className="cursor-pointer" onClick={() => nav(`/ventas/${d.id}`)}>
                     <td className="whitespace-nowrap text-muted">{fmtShort(d.issue_date)}</td>
                     <td className="mono text-[12px]">{d.code ?? '—'}</td>
                     <td className="max-w-56 truncate">{c?.legal_name || c?.name || '—'}</td>

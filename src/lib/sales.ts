@@ -5,7 +5,6 @@ import { todayISO } from './format'
 import type { Contact, DocLine, DocType, SalesDoc, SettingsData } from './types'
 
 export function seriesFor(type: DocType, s: SettingsData) {
-  if (type === 'royalty') return ''
   return s.invoicing.series[type as keyof SettingsData['invoicing']['series']] ?? 'F'
 }
 
@@ -26,8 +25,72 @@ export function nextNumber(docs: SalesDoc[], type: DocType, series: string, year
   )
 }
 
-export function assignNumber(doc: SalesDoc, docs: SalesDoc[], s: SettingsData): Pick<SalesDoc, 'series' | 'number' | 'code'> {
-  if (doc.number && doc.code) return { series: doc.series, number: doc.number, code: doc.code }
+/** Pauta de numeración por pagador: iniciales + año (2 cifras) + T + trimestre + correlativo del trimestre (S26T3002). */
+export const CODE_PATTERN = /^([A-Z]{1,6})(\d{2})T([1-4])(\d{2,4})$/
+
+const LEGAL_SUFFIX = new Set(['LLC', 'INC', 'LTD', 'LIMITED', 'SL', 'SLU', 'SA', 'SAU', 'GMBH', 'BV', 'SAS', 'SRL', 'CORP', 'CO', 'PLC', 'AB', 'AG', 'OY', 'APS', 'THE', 'DE', 'DEL', 'LA', 'EL', 'Y', 'AND', 'OF'])
+
+/** Iniciales para un pagador nuevo: «Soundrop LLC» → S, «Epidemic Audio» → EA. */
+export function initialsFor(name: string) {
+  const words = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !LEGAL_SUFFIX.has(w) && /[A-Z]/.test(w))
+  return words.slice(0, 2).map((w) => w.replace(/[^A-Z]/g, '')[0]).join('') || 'F'
+}
+
+/**
+ * Sugiere el número de una factura siguiendo la pauta del propio pagador:
+ * toma sus iniciales de facturas anteriores (o las saca del nombre) y continúa
+ * el correlativo del trimestre de la fecha de emisión.
+ */
+export function suggestCode(doc: Pick<SalesDoc, 'id' | 'contact_id' | 'issue_date'>, docs: SalesDoc[], contact?: Pick<Contact, 'name'> | null) {
+  if (!doc.contact_id || !doc.issue_date) return null
+  const yy = doc.issue_date.slice(2, 4)
+  const q = Math.floor((Number(doc.issue_date.slice(5, 7)) - 1) / 3) + 1
+  const own = docs
+    .filter((d) => d.id !== doc.id && d.contact_id === doc.contact_id && d.code && CODE_PATTERN.test(d.code))
+    .sort((a, b) => b.issue_date.localeCompare(a.issue_date))
+  const initials = own[0] ? own[0].code!.match(CODE_PATTERN)![1] : contact?.name ? initialsFor(contact.name) : null
+  if (!initials) return null
+  const prefix = `${initials}${yy}T${q}`
+  let last = 0
+  let pad = 3
+  for (const d of docs) {
+    const m = d.id !== doc.id && d.code ? d.code.match(CODE_PATTERN) : null
+    if (m && `${m[1]}${m[2]}T${m[3]}` === prefix) {
+      last = Math.max(last, Number(m[4]))
+      pad = m[4].length
+    }
+  }
+  return `${prefix}${String(last + 1).padStart(pad, '0')}`
+}
+
+/** Otro documento de ingresos con el mismo número (la numeración no puede repetirse). */
+export function duplicateCode(doc: Pick<SalesDoc, 'id' | 'code' | 'doc_type'>, docs: SalesDoc[]) {
+  const code = doc.code?.trim().toUpperCase()
+  if (!code) return null
+  const sameFamily = (t: string) => (['quote', 'proforma'].includes(doc.doc_type) ? t === doc.doc_type : ['invoice', 'credit_note', 'royalty'].includes(t))
+  return docs.find((d) => d.id !== doc.id && sameFamily(d.doc_type) && d.code?.trim().toUpperCase() === code) ?? null
+}
+
+/** Número al emitir: respeta el que hayas escrito; si no hay, lo sugiere. */
+export function assignNumber(doc: SalesDoc, docs: SalesDoc[], s: SettingsData, contact?: Pick<Contact, 'name'> | null): Pick<SalesDoc, 'series' | 'number' | 'code'> {
+  const typed = doc.code?.trim()
+  if (typed) {
+    const m = typed.match(CODE_PATTERN)
+    return { series: m ? `${m[1]}${m[2]}T${m[3]}` : doc.series, number: m ? Number(m[4]) : doc.number, code: typed }
+  }
+  if (doc.doc_type === 'invoice' || doc.doc_type === 'credit_note') {
+    const code = suggestCode(doc, docs, contact)
+    if (code) {
+      const m = code.match(CODE_PATTERN)!
+      return { series: `${m[1]}${m[2]}T${m[3]}`, number: Number(m[4]), code }
+    }
+  }
   const series = doc.series || seriesFor(doc.doc_type, s)
   const year = Number(doc.issue_date.slice(0, 4))
   const n = nextNumber(docs.filter((d) => d.id !== doc.id), doc.doc_type, series, year)
@@ -51,13 +114,13 @@ export function blankDoc(type: DocType, s: SettingsData, contact?: Contact | nul
     contact_id: contact?.id ?? null,
     project_id: null,
     issue_date: issue,
-    due_date: type === 'royalty' ? null : format(addDays(new Date(), type === 'quote' ? 30 : days), 'yyyy-MM-dd'),
-    status: type === 'royalty' ? 'issued' : 'draft',
+    due_date: format(addDays(new Date(), type === 'quote' ? 30 : days), 'yyyy-MM-dd'),
+    status: 'draft',
     currency: contact?.currency ?? 'EUR',
     exchange_rate: 1,
     language: contact?.language ?? s.invoicing.default_language,
     tax_regime: t.regime,
-    category: type === 'royalty' ? 'royalties_editoriales' : 'composicion',
+    category: 'composicion',
     lines: [newLine(t.vat, t.irpf)],
     notes: s.invoicing.default_notes || null,
     footer: s.invoicing.footer || null,
@@ -88,7 +151,7 @@ export function duplicateDoc(doc: SalesDoc, type: DocType = doc.doc_type): Sales
     doc_type: type,
     number: null,
     code: null,
-    status: type === 'royalty' ? 'issued' : 'draft',
+    status: 'draft',
     issue_date: todayISO(),
     lines: doc.lines.map((l) => ({ ...l, id: uid() })),
     rectifies_id: null,

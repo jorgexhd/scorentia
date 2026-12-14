@@ -1,24 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { AlertTriangle, Ban, Check, ChevronLeft, Copy, Download, FileMinus, FileText, GripVertical, MoreHorizontal, Plus, RefreshCw, Send, Trash2, Undo2, Wallet, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, ChevronLeft, Copy, Download, FileMinus, FileText, Globe2, GripVertical, MoreHorizontal, Music2, Paperclip, Plus, RefreshCw, Send, Sparkles, Trash2, Undo2, Wallet, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useSettings } from '@/hooks/useSettings'
 import { useWorkflowIndex } from '@/hooks/useDomain'
-import { db } from '@/lib/db'
 import { contactRegime, CURRENCIES, REGIME_LABEL } from '@/lib/countries'
-import { fmtDate, money, round2, todayISO } from '@/lib/format'
+import { fmtDate, fmtShort, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
-import { accountOptions, DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
-import { applyContactTaxes, assignNumber, blankDoc, duplicateDoc, LEGAL_MENTIONS, newLine } from '@/lib/sales'
+import { accountOptions, DOC_TYPE, PAY_STATE, QUOTE_STATE, ROYALTY_TYPES } from '@/lib/labels'
+import { applyContactTaxes, assignNumber, blankDoc, duplicateCode, duplicateDoc, LEGAL_MENTIONS, newLine, suggestCode } from '@/lib/sales'
 import { docPayState, docReserve, docTotals, lineBase } from '@/lib/tax'
 import { projectWorkflow } from '@/lib/projects'
-import type { DocLine, DocType, SalesDoc, TaxRegime } from '@/lib/types'
-import { AmountInput, Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Select, Textarea } from '@/components/ui'
+import type { DocLine, DocType, FileRow, SalesDoc, TaxRegime } from '@/lib/types'
+import { AmountInput, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Input, Money, PageSkeleton, Select, Textarea } from '@/components/ui'
 import { Menu, useConfirm } from '@/components/ui/overlay'
 import { ContactSelect, ProjectSelect } from '@/components/ContactForm'
 import { PaymentModal } from '@/components/finance/PaymentModal'
 import { downloadBlob } from '@/lib/csv'
+import { DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
 
 const VAT_OPTS = [21, 10, 4, 0].map((v) => ({ value: String(v), label: `${v} %` }))
 const IRPF_OPTS = [0, 7, 15, 19].map((v) => ({ value: String(v), label: `${v} %` }))
@@ -32,7 +32,9 @@ export default function SalesEditor() {
   const { rows: projects } = useRows('projects')
   const { rows: items } = useRows('items')
   const { rows: movements } = useRows('movements')
+  const { rows: files } = useRows('files')
   const { settings } = useSettings()
+  const { upload } = useFileActions()
   const { idx } = useWorkflowIndex()
   const m = useMutations('sales_docs')
   const mm = useMutations('movements')
@@ -43,7 +45,10 @@ export default function SalesEditor() {
   const [saving, setSaving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [pdfBusy, setPdfBusy] = useState(false)
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [preview, setPreview] = useState<FileRow | null>(null)
   const loadedFor = useRef<string | null>(null)
+  const autoCode = useRef<string | null>(null)
 
   // Carga / construcción inicial del documento
   useEffect(() => {
@@ -99,6 +104,17 @@ export default function SalesEditor() {
   const contact = useMemo(() => contacts.find((c) => c.id === doc?.contact_id), [contacts, doc?.contact_id])
   const totals = useMemo(() => (doc ? docTotals(doc) : null), [doc])
   const today = todayISO()
+  const canSuggest = !!doc && (doc.doc_type === 'invoice' || doc.doc_type === 'credit_note')
+  const suggestion = useMemo(() => (doc && canSuggest ? suggestCode(doc, docs, contact) : null), [doc?.id, doc?.contact_id, doc?.issue_date, canSuggest, docs, contact]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Número sugerido según el pagador (S26T3002…): se rellena solo en facturas nuevas mientras no lo cambies tú.
+  useEffect(() => {
+    if (!doc || !suggestion || doc.status !== 'draft' || docs.some((d) => d.id === doc.id && d.code)) return
+    if (doc.code && doc.code !== autoCode.current) return
+    if (doc.code === suggestion) return
+    autoCode.current = suggestion
+    setDoc((d) => (d ? { ...d, code: suggestion } : d))
+  }, [suggestion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading || !doc || !totals) {
     if (!loading && !isNew && !docs.find((d) => d.id === id)) return <EmptyState title="Documento no encontrado" action={<Button onClick={() => nav('/facturas')}>Volver</Button>} />
@@ -120,16 +136,29 @@ export default function SalesEditor() {
   const listPath = isQuote ? '/presupuestos' : '/facturas'
   const rectified = doc.rectifies_id ? docs.find((d) => d.id === doc.rectifies_id) : undefined
   const payments = movements.filter((mv) => mv.invoice_id === doc.id).sort((a, b) => a.date.localeCompare(b.date))
+  const dup = duplicateCode(doc, docs)
+  const own = files.filter((f) => f.entity_type === 'invoice' && f.entity_id === doc.id)
+  const original = docs.find((d) => d.id === doc.id)
+  const touchedIssued =
+    !!original && (JSON.stringify(original.lines) !== JSON.stringify(doc.lines) || original.contact_id !== doc.contact_id || original.issue_date !== doc.issue_date || original.currency !== doc.currency || original.tax_regime !== doc.tax_regime)
+  const isUs = contact?.country === 'US'
 
   async function save(patch: Partial<SalesDoc> = {}, quiet = false) {
-    const next = { ...doc!, ...patch }
+    const next = { ...doc!, ...patch, code: (patch.code ?? doc!.code)?.trim() || null }
     if (!next.lines.some((l) => l.concept.trim() || l.price)) {
       toast.error('Añade al menos una línea con concepto o importe')
+      return null
+    }
+    const clash = duplicateCode(next, docs)
+    if (clash) {
+      toast.error(`El número ${next.code} ya lo usa otro documento`, { description: `${DOC_TYPE[clash.doc_type].label} del ${fmtShort(clash.issue_date)}. Cámbialo antes de guardar.` })
       return null
     }
     setSaving(true)
     try {
       const saved = persisted ? await m.update(next.id, next) : await m.create(next)
+      for (const f of pendingFiles) await upload(f, { entity_type: 'invoice', entity_id: next.id, project_id: next.project_id, kind: 'statement' })
+      if (pendingFiles.length) setPendingFiles([])
       if (!persisted && next.converted_from_id) await m.update(next.converted_from_id, { status: 'invoiced' })
       setDoc(structuredClone({ ...next, ...saved }))
       setDirty(false)
@@ -149,34 +178,17 @@ export default function SalesEditor() {
       toast.error('Selecciona un cliente antes de emitir')
       return
     }
-    const num = assignNumber(doc!, docs, settings)
+    const num = assignNumber(doc!, docs, settings, contact)
     const saved = await save({ ...num, status: isQuote ? 'sent' : 'issued' }, true)
     if (saved) toast.success(`${DOC_TYPE[doc!.doc_type].label} ${num.code} emitida`)
-  }
-
-  async function getLogo() {
-    const path = settings.profile.logo_path
-    if (!path) return null
-    try {
-      const url = await db.storage.url(path)
-      const blob = await (await fetch(url)).blob()
-      return await new Promise<string>((res) => {
-        const r = new FileReader()
-        r.onload = () => res(String(r.result))
-        r.readAsDataURL(blob)
-      })
-    } catch {
-      return null
-    }
   }
 
   async function downloadPdf() {
     setPdfBusy(true)
     try {
-      const { renderInvoicePdf } = await import('@/components/finance/InvoicePdf')
-      const blob = await renderInvoicePdf({ doc: doc!, contact, settings, logo: await getLogo(), rectifiesCode: rectified?.code })
-      const name = `${DOC_TYPE[doc!.doc_type][doc!.language === 'en' ? 'en' : 'label']} ${doc!.code ?? 'borrador'}${contact ? ` - ${contact.name}` : ''}.pdf`
-      downloadBlob(blob, name.replace(/[/\\?%*:|"<>]/g, '-'))
+      const { renderInvoicePdf, loadLogo, pdfName } = await import('@/components/finance/InvoicePdf')
+      const blob = await renderInvoicePdf({ doc: doc!, contact, settings, logo: await loadLogo(settings), rectifiesCode: rectified?.code })
+      downloadBlob(blob, pdfName(doc!, contact))
     } catch (e) {
       toast.error('No se ha podido generar el PDF', { description: String(e) })
     } finally {
@@ -215,7 +227,7 @@ export default function SalesEditor() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[26px] font-semibold tracking-tight">
-              {DOC_TYPE[doc.doc_type].label} <span className="mono text-muted">{doc.code ?? (persisted ? 'borrador' : 'nueva')}</span>
+              {DOC_TYPE[doc.doc_type].label} <span className="mono text-muted">{doc.code || (persisted ? 'sin número' : 'nueva')}</span>
             </h1>
             {stateInfo && <Badge tone={stateInfo.tone}>{stateInfo.label}</Badge>}
             {dirty && <span className="text-[12px] text-faint">Cambios sin guardar</span>}
@@ -281,7 +293,7 @@ export default function SalesEditor() {
         </div>
       </div>
 
-      {!isDraft && !isQuote && dirty && (
+      {!isDraft && !isQuote && dirty && touchedIssued && (
         <div className="mb-4 flex items-center gap-2 rounded-card border border-warning/30 bg-warning-soft px-4 py-2.5 text-[13px] text-warning">
           <AlertTriangle className="size-4 shrink-0" /> Estás modificando una factura emitida. Si ya la enviaste, lo correcto es emitir una rectificativa.
         </div>
@@ -303,9 +315,30 @@ export default function SalesEditor() {
                   placeholder="Selecciona un cliente"
                 />
               </div>
-              <ProjectSelect value={doc.project_id} onChange={(pid) => set({ project_id: pid })} />
+              <Input
+                label={isQuote ? 'Número' : 'Número de factura'}
+                value={doc.code ?? ''}
+                onChange={(e) => set({ code: e.target.value.toUpperCase() || null })}
+                placeholder={suggestion ?? (isQuote ? 'Se asigna al emitir' : 'p. ej. S26T3002')}
+                className="mono uppercase"
+                spellCheck={false}
+                hint={
+                  dup ? (
+                    <span className="text-danger">
+                      Ya existe: {DOC_TYPE[dup.doc_type].label.toLowerCase()} del {fmtShort(dup.issue_date)}
+                    </span>
+                  ) : suggestion && !doc.code ? (
+                    <button type="button" className="inline-flex items-center gap-1 text-accent hover:underline" onClick={() => set({ code: suggestion })}>
+                      <Sparkles className="size-3" /> Usar {suggestion}
+                    </button>
+                  ) : canSuggest ? (
+                    'Iniciales del pagador + año + trimestre + nº'
+                  ) : undefined
+                }
+              />
               <Input label="Fecha de emisión" type="date" value={doc.issue_date} onChange={(e) => set({ issue_date: e.target.value })} />
               <Input label={doc.doc_type === 'quote' ? 'Válido hasta' : 'Vencimiento'} type="date" value={doc.due_date ?? ''} onChange={(e) => set({ due_date: e.target.value || null })} />
+              <ProjectSelect value={doc.project_id} onChange={(pid) => set({ project_id: pid })} />
               <Select label="Categoría de ingreso" value={doc.category ?? ''} onChange={(e) => set({ category: e.target.value || null })} options={settings.income_categories.map((c) => ({ value: c.id, label: c.name }))} />
             </div>
           </Card>
@@ -380,9 +413,49 @@ export default function SalesEditor() {
           </Card>
 
           <Card className="p-5 grid gap-4 md:grid-cols-2">
-            <Textarea label="Notas visibles en el documento" value={doc.notes ?? ''} onChange={(e) => set({ notes: e.target.value || null })} rows={3} />
-            <Textarea label="Pie de página" value={doc.footer ?? ''} onChange={(e) => set({ footer: e.target.value || null })} rows={3} placeholder="Por defecto: tus datos fiscales" />
+            <Textarea label="Observaciones (salen en el PDF)" value={doc.notes ?? ''} onChange={(e) => set({ notes: e.target.value || null })} rows={3} placeholder="Forma de pago, cuenta, referencia del pagador…" />
+            <Textarea label="Pie de página (opcional)" value={doc.footer ?? ''} onChange={(e) => set({ footer: e.target.value || null })} rows={3} placeholder="Por defecto: número, total y vencimiento" />
           </Card>
+
+          <Card className="p-5 space-y-3">
+            <div className="flex items-center gap-2 text-[13px] font-semibold">
+              <Paperclip className="size-4 text-faint" /> Adjuntos
+              <span className="font-normal text-faint">· liquidación, extracto, contrato…</span>
+            </div>
+            {own.map((f) => (
+              <FileLine key={f.id} file={f} onPreview={setPreview} />
+            ))}
+            {pendingFiles.map((f, i) => (
+              <div key={i} className="flex items-center gap-2 rounded-md bg-raised px-3 py-2 text-[13px]">
+                <Paperclip className="size-3.5 text-faint" /> <span className="flex-1 truncate">{f.name}</span>
+                <span className="text-[11px] text-faint">se sube al guardar</span>
+                <button onClick={() => setPendingFiles(pendingFiles.filter((_, j) => j !== i))} aria-label="Quitar">
+                  <X className="size-3.5 text-faint" />
+                </button>
+              </div>
+            ))}
+            <DropZone
+              compact
+              label="Arrastra o elige PDF, CSV o Excel"
+              onFiles={(fs) => (persisted ? fs.forEach((f) => upload(f, { entity_type: 'invoice', entity_id: doc.id, project_id: doc.project_id, kind: 'statement' })) : setPendingFiles([...pendingFiles, ...fs]))}
+            />
+          </Card>
+
+          {!isQuote && (
+            <details className="group rounded-card border border-border bg-panel" open={!!(doc.meta?.period || doc.meta?.works || doc.meta?.territory || doc.meta?.right_type)}>
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-[13px] font-semibold [&::-webkit-details-marker]:hidden">
+                <Music2 className="size-4 text-faint" /> Datos de royalties
+                <span className="font-normal text-faint">· opcional, solo para ti</span>
+                <span className="ml-auto text-faint transition-transform group-open:rotate-90">›</span>
+              </summary>
+              <div className="grid grid-cols-1 gap-4 px-5 pb-5 md:grid-cols-2">
+                <Input label="Periodo liquidado" value={doc.meta?.period ?? ''} onChange={(e) => set({ meta: { ...(doc.meta ?? {}), period: e.target.value || undefined } })} placeholder="p. ej. agosto 2026 · 2.º semestre" />
+                <Select label="Tipo de derecho" value={doc.meta?.right_type ?? ''} onChange={(e) => set({ meta: { ...(doc.meta ?? {}), right_type: e.target.value || undefined } })} options={ROYALTY_TYPES.map((r) => ({ value: r.id, label: r.name }))} placeholder="—" />
+                <Input label="Obras / catálogo" value={doc.meta?.works ?? ''} onChange={(e) => set({ meta: { ...(doc.meta ?? {}), works: e.target.value || undefined } })} placeholder="Títulos incluidos" />
+                <Input label="Territorio" value={doc.meta?.territory ?? ''} onChange={(e) => set({ meta: { ...(doc.meta ?? {}), territory: e.target.value || undefined } })} placeholder="España, EE. UU., mundial…" />
+              </div>
+            </details>
+          )}
         </div>
 
         <div className="space-y-5">
@@ -428,6 +501,14 @@ export default function SalesEditor() {
                 hint="Solo para ti, no sale en el PDF"
               />
             )}
+            {!isQuote && settings.profile.iban && (
+              <Checkbox
+                checked={doc.meta?.show_iban ?? doc.tax_regime === 'national'}
+                onChange={(v) => set({ meta: { ...(doc.meta ?? {}), show_iban: v } })}
+                label="Poner mi IBAN en el PDF"
+              />
+            )}
+            <Textarea label="Nota interna" value={doc.meta?.internal_note ?? ''} onChange={(e) => set({ meta: { ...(doc.meta ?? {}), internal_note: e.target.value || undefined } })} rows={2} hint="Solo para ti, no sale en el PDF" />
             <div className="grid grid-cols-2 gap-3">
               <Select label="Moneda" value={doc.currency} onChange={(e) => set({ currency: e.target.value, exchange_rate: 1 })} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
               <Select
@@ -457,8 +538,23 @@ export default function SalesEditor() {
                 </Button>
               </div>
             )}
-            {doc.tax_regime === 'export' && (
-              <AmountInput label={`Retención en origen (${doc.currency})`} hint="Si el cliente extranjero te retuvo impuestos en su país (deducible en la renta)." value={doc.foreign_withholding} onChange={(n) => set({ foreign_withholding: n })} currency={doc.currency} placeholder="0" />
+            {doc.tax_regime === 'export' && !isQuote && (
+              <div className="space-y-2 rounded-md border border-border-soft p-3">
+                <div className="flex items-center gap-2 text-[12px] font-semibold">
+                  <Globe2 className="size-3.5 text-faint" /> Impuesto retenido en {isUs ? 'EE. UU.' : 'el extranjero'}
+                </div>
+                <p className="text-[12px] leading-relaxed text-muted">
+                  {isUs
+                    ? 'Con tu W-8BEN en vigor, el convenio España–EE. UU. deja los royalties sin retención: lo normal es 0. Solo si el 1042-S anual muestra «Federal tax withheld» (casilla 7a) apúntalo aquí; se descuenta en la renta.'
+                    : 'Lo normal es 0. Rellénalo solo si el pagador te descontó impuestos en su país: se descuentan en la renta como doble imposición.'}
+                </p>
+                <AmountInput aria-label="Impuesto retenido en origen" value={doc.foreign_withholding} onChange={(n) => set({ foreign_withholding: n })} currency={doc.currency} placeholder="0" />
+                {Number(doc.foreign_withholding) > 0 && (
+                  <p className="text-[12px] text-faint">
+                    Neto recibido: <span className="amount text-text">{money(totals.total - Number(doc.foreign_withholding), doc.currency)}</span>
+                  </p>
+                )}
+              </div>
             )}
           </Card>
 
@@ -488,6 +584,7 @@ export default function SalesEditor() {
       </div>
 
       <PaymentModal open={payOpen} onOpenChange={setPayOpen} direction="in" docId={doc.id} pending={pay.pending} currency={doc.currency} rate={doc.exchange_rate} concept={`Cobro ${doc.code ?? ''} ${contact?.name ?? ''}`.trim()} />
+      <FilePreview file={preview} onClose={() => setPreview(null)} />
     </div>
   )
 }

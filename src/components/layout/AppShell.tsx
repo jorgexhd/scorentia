@@ -19,7 +19,6 @@ import {
   Menu as MenuIcon,
   Monitor,
   Moon,
-  Music2,
   Plus,
   Receipt,
   Scale,
@@ -30,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { useDataUpgrades } from '@/hooks/useUpgrades'
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
 import { cn } from '@/lib/format'
 import { Button, Kbd } from '@/components/ui'
@@ -82,8 +82,8 @@ function NavItem({ to, label, icon, end, onClick }: { to: string; label: string;
       onClick={onClick}
       className={({ isActive }) =>
         cn(
-          'group relative flex items-center gap-2.5 h-8 px-2.5 rounded-md text-[13px] transition-colors duration-150 [&_svg]:size-4 [&_svg]:shrink-0',
-          isActive ? 'bg-raised text-accent font-medium' : 'text-muted hover:text-text hover:bg-hover',
+          'group relative flex items-center gap-2.5 h-8 px-2.5 rounded-[10px] text-[13px] transition-colors duration-150 [&_svg]:size-4 [&_svg]:shrink-0',
+          isActive ? 'bg-raised text-text font-semibold' : 'text-muted hover:text-text hover:bg-hover',
         )
       }
     >
@@ -178,7 +178,6 @@ export function QuickAdd({ compact }: { compact?: boolean }) {
         { label: 'Proyecto', icon: <FolderKanban />, onSelect: () => nav('/proyectos?nuevo=1') },
         { label: 'Factura', icon: <FileText />, onSelect: () => nav('/ventas/nuevo?tipo=invoice') },
         { label: 'Presupuesto', icon: <FileSignature />, onSelect: () => nav('/ventas/nuevo?tipo=quote') },
-        { label: 'Royalty / ingreso', icon: <Music2 />, onSelect: () => nav('/facturas?nuevo=royalty') },
         { label: 'Gasto', icon: <Receipt />, onSelect: () => nav('/gastos?nuevo=1') },
         { separator: true, label: '' },
         { label: 'Contacto', icon: <Contact />, onSelect: () => nav('/contactos?nuevo=1') },
@@ -192,6 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const loc = useLocation()
+  useDataUpgrades()
 
   useEffect(() => setMobileOpen(false), [loc.pathname])
   useEffect(() => {
@@ -251,7 +251,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <QuickAdd compact />
           </span>
         </header>
-        <main className="mx-auto w-full max-w-[1480px] px-4 py-6 md:px-8 md:py-8">{children}</main>
+        <main className="w-full min-w-0 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>

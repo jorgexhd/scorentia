@@ -27,7 +27,7 @@ export function Modal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--overlay)] anim-fade" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--overlay)] backdrop-blur-[3px] anim-fade" />
         <Dialog.Content
           className={cn(
             'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-24px)] max-h-[calc(100dvh-32px)] flex flex-col bg-panel border border-border rounded-modal shadow-[var(--shadow)] anim-pop focus:outline-none',
@@ -79,7 +79,7 @@ export function Drawer({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--overlay)] anim-fade" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--overlay)] backdrop-blur-[3px] anim-fade" />
         <Dialog.Content className={cn('fixed right-0 top-0 bottom-0 z-40 w-full flex flex-col bg-panel border-l border-border shadow-[var(--shadow)] anim-slide focus:outline-none', width)}>
           <div className="flex items-start justify-between gap-3 px-5 h-auto min-h-14 py-3 border-b border-border-soft">
             <div className="min-w-0 flex-1">
@@ -164,7 +164,7 @@ export function Menu({ trigger, items, align = 'end' }: { trigger: ReactNode; it
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align={align} sideOffset={6} className="z-50 min-w-48 rounded-card border border-border bg-panel p-1 shadow-[var(--shadow)] anim-fade">
+        <DropdownMenu.Content align={align} sideOffset={6} className="z-50 min-w-48 rounded-panel border border-border-soft bg-panel p-1.5 shadow-[var(--shadow)] anim-menu">
           {items.map((it, i) =>
             it.separator ? (
               <DropdownMenu.Separator key={i} className="my-1 h-px bg-border-soft" />
@@ -174,7 +174,7 @@ export function Menu({ trigger, items, align = 'end' }: { trigger: ReactNode; it
                 disabled={it.disabled}
                 onSelect={it.onSelect}
                 className={cn(
-                  'flex items-center gap-2 h-8 px-2.5 rounded-md text-[13px] cursor-pointer outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40',
+                  'flex items-center gap-2 h-8 px-2.5 rounded-[10px] text-[13px] cursor-pointer outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40',
                   it.danger && 'text-danger',
                 )}
               >
@@ -194,7 +194,7 @@ export function Pop({ trigger, children, align = 'start', className }: { trigger
     <Popover.Root>
       <Popover.Trigger asChild>{trigger}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align={align} sideOffset={6} className={cn('z-50 rounded-card border border-border bg-panel p-3 shadow-[var(--shadow)] anim-fade', className)}>
+        <Popover.Content align={align} sideOffset={6} className={cn('z-50 rounded-panel border border-border-soft bg-panel p-3 shadow-[var(--shadow)] anim-menu', className)}>
           {children}
         </Popover.Content>
       </Popover.Portal>

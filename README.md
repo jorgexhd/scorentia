@@ -6,7 +6,7 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 
 **Proyectos**
 - **Galería de proyectos** con su portada (o una generada con el color del publisher), etiquetas de color y avance de canciones. Arriba eliges el **año** y marcas las **etapas** que quieres ver (Por hacer → En producción → En revisión → Entregado; por defecto, Por hacer). También hay vista de lista y calendario.
-- Cada proyecto (un álbum, un tráiler, una OST…) contiene sus **canciones o cues**, que a su vez tienen su propio tablero.
+- Cada proyecto (un álbum, un tráiler, una OST…) contiene sus **canciones o cues**, que a su vez tienen su propio tablero. El tablero se ve **en galería** (sin desplazarse en horizontal): los estados van numerados y unidos con flechas de izquierda a derecha, y cuando ocupan varias filas aparece arriba el orden de los pasos.
 - **Plantillas de flujo comunes**: defines una vez los estados detallados (Brief recibido, Composición, Mezcla, Cambios solicitados, Enviado al cliente…) y a qué etapa general pertenece cada uno. Al cambiar el estado de un cue, el proyecto se coloca solo en la etapa que corresponde. Se editan en *Ajustes → Flujo de trabajo*.
 - Por cada cue: **versiones de audio** (v1, v2, v3… con reproductor y forma de onda, notas y feedback), **briefs en PDF**, stems y referencias, BPM, tonalidad, duración, fee, ISRC/ISWC y actividad.
 - Alta rápida de varios cues pegando una lista.
@@ -15,8 +15,12 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 - **Importar de Trello** (*Proyectos → Importar de Trello*, con el JSON exportado del tablero): cada lista es un proyecto, la tarjeta «Brief» da la descripción, la entrega y la tarifa, y el resto de tarjetas son las canciones con su estado (etiquetas) y su feedback (comentarios). Las listas y tarjetas archivadas y los adjuntos no se importan. Reimportar el mismo tablero no duplica nada.
 
 **Finanzas (como Holded)**
-- Facturas, rectificativas, presupuestos y proformas con numeración correlativa, PDF bilingüe (es/en), varias divisas con cambio automático (BCE) y las menciones legales según el cliente (UE con inversión del sujeto pasivo, fuera de la UE no sujeta).
-- Royalties y otros ingresos (liquidaciones de publishers, SGAE, distribuidoras…).
+- Facturas, rectificativas, presupuestos y proformas, varias divisas con cambio automático (BCE) y las menciones legales según el cliente (UE con inversión del sujeto pasivo, fuera de la UE no sujeta).
+- **Los royalties también son facturas**: en *Ingresos y facturas* está todo junto y se filtra por categoría (royalties editoriales, derechos de autor, streaming…). Cada factura puede llevar los datos de la liquidación (periodo, tipo de derecho, obras, territorio) y sus adjuntos.
+- **Número de factura por pagador**: escribes el número que quieras al crear o editar una factura. Si lo dejas vacío, la app sugiere el siguiente siguiendo la pauta de ese cliente: iniciales + año + T + trimestre + correlativo (S26T3002). Avisa si el número ya existe.
+- **PDF con el formato de Holded**, en español o inglés, con tu logo, observaciones, IBAN opcional y pie con número, total, vencimiento y página. La *Nota interna* de cada factura no sale en el PDF.
+- **PDFs para la gestoría**: botón *PDFs* en *Ingresos y facturas* (o selecciona varias facturas): descarga todas las del periodo filtrado en un zip, cada una como «S26T3002 - Cliente.pdf».
+- **Clientes de EE. UU. (W-8BEN / 1042-S)**: en la ficha del cliente se explica qué te pueden retener allí y se ve, año a año, lo facturado y lo retenido; puedes guardar el W-8BEN y los 1042-S. Si un 1042-S trae algo en la casilla 7a, lo anotas en la factura y se descuenta en la renta como doble imposición internacional.
 - Gastos con justificante adjunto, IVA deducible, % de afectación, inversión del sujeto pasivo (compras a la UE y fuera de ella), bienes de inversión con amortización y gastos recurrentes (cuota de autónomos, alquiler, gestoría…).
 - **Operador intracomunitario (ROI)**: las facturas de proveedores de la UE que llegan con IVA 0 % se marcan como *bien* o *servicio*; la app calcula el IVA de la autoliquidación (casillas 10/11 y 28–31 o 36–39 del 303) y las lleva al 349 con su clave (A para bienes, I para servicios). Tu NIF-IVA (ES…) sale en las facturas a clientes de la UE.
 - Tesorería: cuentas, cobros y pagos, transferencias y previsión de liquidez a 6 meses.
@@ -32,7 +36,7 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 - **Asesor IA** (opcional y gratuito, con Gemini): analiza un resumen anónimo de tu situación junto con los titulares del BOE del día y te dice qué te conviene hacer. Ver más abajo.
 - Libros registro de ingresos, gastos y bienes de inversión, libro diario según el PGC, sumas y saldos con mayor por cuenta y pérdidas y ganancias. Todo exportable a CSV (abre bien en Excel en español).
 
-**General**: modo claro, oscuro o automático; búsqueda global con <kbd>⌘K</kbd>; responsive; copias de seguridad en JSON y datos de ejemplo para probar.
+**General**: diseño con el sistema D3 Motion (superficies neutras, tipografía Plus Jakarta Sans con cifras tabulares, animaciones con muelle que respetan *reducir movimiento*); ocupa todo el ancho disponible en el ordenador; modo claro, oscuro o automático; búsqueda global con <kbd>⌘K</kbd>; responsive; copias de seguridad en JSON y datos de ejemplo para probar.
 
 > Los cálculos fiscales son orientativos (estimación directa simplificada, criterio de devengo). Revísalos antes de presentar o compártelos con tu gestoría.
 
@@ -64,7 +68,7 @@ Cada vez que se suba un cambio al repositorio, Vercel vuelve a publicar la app s
 ### 3. Primeros pasos en la app
 
 1. Inicia sesión con el usuario que creaste.
-2. *Ajustes → Perfil fiscal*: tu NIF, dirección, IBAN y logo (salen en las facturas).
+2. *Ajustes → Perfil fiscal*: tu NIF, dirección, email, teléfono, IBAN y logo (salen en las facturas).
 3. *Ajustes → Impuestos*: fecha de alta como autónomo, retención (7 % el año de alta y los dos siguientes, luego 15 %), comunidad autónoma, hijos, si estás en el ROI, tu cuota de autónomos (base, cuota mensual y fin de la tarifa plana) y el porcentaje de reserva para clientes extranjeros. Con esto la previsión y la renta salen ajustadas a tu caso.
 4. *Ajustes → Flujo de trabajo*: ajusta las etapas y los estados de tus plantillas.
 5. *Tesorería*: añade tu cuenta bancaria con el saldo inicial.

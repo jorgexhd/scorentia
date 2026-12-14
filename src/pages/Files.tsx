@@ -38,7 +38,7 @@ export default function Files() {
     if (f.entity_type === 'project') return { label: projectName.get(f.entity_id) ?? 'Proyecto', href: `/proyectos/${f.entity_id}` }
     if (f.entity_type === 'invoice') {
       const d = docs.find((x) => x.id === f.entity_id)
-      return { label: d?.code ? `Documento ${d.code}` : 'Documento', href: d ? (d.doc_type === 'royalty' ? `/facturas?ver=${d.id}` : `/ventas/${d.id}`) : null }
+      return { label: d?.code ? `Documento ${d.code}` : 'Documento', href: d ? `/ventas/${d.id}` : null }
     }
     if (f.entity_type === 'expense') {
       const e = expenses.find((x) => x.id === f.entity_id)

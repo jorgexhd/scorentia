@@ -114,6 +114,8 @@ export interface SettingsData {
   /** Modelos presentados: clave «303-2026-1», «390-2026»… */
   filings: Record<string, Filing>
   onboarded: boolean
+  /** Ajustes de datos ya aplicados (ver hooks/useUpgrades). */
+  upgrades?: string[]
 }
 
 export interface HomePeriod {
@@ -314,6 +316,10 @@ export interface DocMeta {
   fx_source?: string
   /** Oculto en las listas; sigue contando en impuestos. */
   archived?: boolean
+  /** Mostrar tu IBAN en el PDF (por defecto: solo clientes nacionales). */
+  show_iban?: boolean
+  /** Apunte interno: se ve en la app, nunca en el PDF. */
+  internal_note?: string
 }
 
 export interface SalesDoc extends BaseRow {

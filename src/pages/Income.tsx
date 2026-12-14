@@ -1,8 +1,8 @@
-// Ingresos: facturas, rectificativas y royalties en una sola lista.
-import { useMemo, useState } from 'react'
+// Ingresos: facturas emitidas (también las de royalties) y rectificativas en una sola lista.
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Banknote, CheckCheck, Clock, Download, FileText, Music2, Paperclip, Pencil, PiggyBank, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Banknote, CheckCheck, Clock, Download, FileDown, FileText, Paperclip, Pencil, PiggyBank, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRows } from '@/hooks/useData'
 import { useFinance } from '@/hooks/useDomain'
@@ -10,19 +10,17 @@ import { useSettings } from '@/hooks/useSettings'
 import { PeriodPicker, usePeriod } from '@/hooks/usePeriod'
 import { db } from '@/lib/db'
 import { flag } from '@/lib/countries'
-import { downloadCsv } from '@/lib/csv'
+import { downloadBlob, downloadCsv } from '@/lib/csv'
 import { fmtDate, fmtShort, money, num, round2, todayISO } from '@/lib/format'
 import { PAY_STATE } from '@/lib/labels'
 import { reserveYear } from '@/lib/reserve'
-import { blankDoc } from '@/lib/sales'
 import { docPayState, docReserve, docTotals, type DocTotals, type PayState } from '@/lib/tax'
 import type { Contact, SalesDoc } from '@/lib/types'
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageHeader, PageSkeleton, SearchInput, Segmented, Select, Stat, type Tone } from '@/components/ui'
+import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageHeader, PageSkeleton, SearchInput, Select, Stat, type Tone } from '@/components/ui'
 import { useConfirm } from '@/components/ui/overlay'
 import { BulkBar, ColumnPicker, DataTable, useColumnPrefs, useSelection, type Column } from '@/components/DataTable'
 import { ColumnChart } from '@/components/charts/ColumnChart'
 import { BulkEditModal, BulkPayModal, MoneyCell, type BulkItem } from '@/components/finance/BulkModals'
-import { RoyaltyDrawer } from '@/components/finance/RoyaltyDrawer'
 import { MonthButton } from '@/components/finance/ReserveCard'
 
 interface Row {
@@ -38,26 +36,29 @@ interface Row {
 const KIND: Record<string, { label: string; icon: React.ReactNode; tone: Tone }> = {
   invoice: { label: 'Factura', icon: <FileText />, tone: 'accent' },
   credit_note: { label: 'Rectificativa', icon: <RotateCcw />, tone: 'warning' },
-  royalty: { label: 'Royalty / liquidación', icon: <Music2 />, tone: 'info' },
 }
+const kindOf = (t: string) => KIND[t] ?? KIND.invoice
+/** Categorías que se pintan como «royalties y derechos» en el gráfico. */
+const ROYALTY_CATS = new Set(['royalties_editoriales', 'derechos_autor', 'streaming'])
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 export default function Income() {
   const nav = useNavigate()
   const qc = useQueryClient()
   const confirm = useConfirm()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const { ctx, loading } = useFinance()
   const { rows: files } = useRows('files')
   const { rows: projects } = useRows('projects')
   const { settings } = useSettings()
   const { range, label } = usePeriod()
   const [q, setQ] = useState('')
-  const [kind, setKind] = useState<'all' | 'invoice' | 'royalty'>(params.get('tipo') === 'royalty' ? 'royalty' : 'all')
+  const [cat, setCat] = useState('')
   const [state, setState] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
   const today = todayISO()
   const { docs, movements, contacts } = ctx
   const contactById = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts])
@@ -69,13 +70,12 @@ export default function Income() {
     return m
   }, [files])
 
-  // Ficha de royalty (nuevo o existente); las facturas se abren en su editor.
-  const newRoyalty = params.get('nuevo') === 'royalty' || params.get('nuevo') === '1'
-  const viewId = params.get('ver')
-  const fresh = useMemo(() => (newRoyalty ? blankDoc('royalty', settings) : null), [newRoyalty]) // eslint-disable-line react-hooks/exhaustive-deps
-  const viewing = viewId ? docs.find((d) => d.id === viewId) : undefined
-  if (viewing && viewing.doc_type !== 'royalty') nav(`/ventas/${viewing.id}`, { replace: true })
-  const drawerDoc = fresh ?? (viewing?.doc_type === 'royalty' ? viewing : null)
+  // Enlaces antiguos (?ver=… de las liquidaciones, ?nuevo=…): todo se abre ya en el editor de facturas.
+  useEffect(() => {
+    const ver = params.get('ver')
+    if (ver) nav(`/ventas/${ver}`, { replace: true })
+    else if (params.get('nuevo')) nav('/ventas/nuevo?tipo=invoice', { replace: true })
+  }, [params, nav])
 
   const all = useMemo(
     () =>
@@ -97,11 +97,11 @@ export default function Income() {
     () =>
       all
         .filter((x) => showArchived || !x.archived)
-        .filter((x) => kind === 'all' || (kind === 'royalty' ? x.d.doc_type === 'royalty' : x.d.doc_type !== 'royalty'))
+        .filter((x) => !cat || x.d.category === cat)
         .filter((x) => !state || x.pay.state === state)
         .filter((x) => !q || `${x.d.code ?? ''} ${x.c?.name ?? ''} ${x.d.lines.map((l) => l.concept).join(' ')} ${x.d.meta?.period ?? ''} ${x.d.meta?.works ?? ''}`.toLowerCase().includes(q.toLowerCase()))
         .sort((a, b) => b.d.issue_date.localeCompare(a.d.issue_date) || (b.d.number ?? 0) - (a.d.number ?? 0)),
-    [all, showArchived, kind, state, q],
+    [all, showArchived, cat, state, q],
   )
   const sel = useSelection(list.map((x) => x.d.id))
   const picked = list.filter((x) => sel.has(x.d.id))
@@ -124,8 +124,8 @@ export default function Income() {
       header: <span className="sr-only">Tipo</span>,
       className: 'w-10 !pr-0',
       cell: ({ d }) => (
-        <span title={KIND[d.doc_type].label}>
-          <IconTile icon={KIND[d.doc_type].icon} tone={KIND[d.doc_type].tone} size="sm" />
+        <span title={kindOf(d.doc_type).label}>
+          <IconTile icon={kindOf(d.doc_type).icon} tone={kindOf(d.doc_type).tone} size="sm" />
         </span>
       ),
     },
@@ -135,7 +135,7 @@ export default function Income() {
       className: 'whitespace-nowrap',
       cell: ({ d }) => (
         <span className="mono block max-w-36 truncate" title={d.code ?? undefined}>
-          {d.code ?? <span className="font-sans text-faint">{d.doc_type === 'royalty' ? '—' : 'Borrador'}</span>}
+          {d.code || <span className="font-sans text-faint">Sin número</span>}
         </span>
       ),
     },
@@ -240,7 +240,7 @@ export default function Income() {
   const nowMonth = hucha.months[Number(today.slice(5, 7)) - 1]
   const prevMonth = nowMonth.month > 1 ? hucha.months[nowMonth.month - 2] : null
 
-  // Gráfico: ingresos por mes del periodo, facturas frente a royalties
+  // Gráfico: ingresos por mes del periodo, trabajos frente a royalties (por categoría)
   const chart = useMemo(() => {
     const months: string[] = []
     const [a, b] = range
@@ -249,8 +249,8 @@ export default function Income() {
     const pool = all.filter((x) => !['draft', 'cancelled'].includes(x.d.status))
     return months.map((k) => {
       const inMonth = pool.filter((x) => x.d.issue_date.startsWith(k))
-      const facturas = round2(inMonth.filter((x) => x.d.doc_type !== 'royalty').reduce((s, x) => s + x.t.baseEur, 0))
-      const royalties = round2(inMonth.filter((x) => x.d.doc_type === 'royalty').reduce((s, x) => s + x.t.baseEur, 0))
+      const facturas = round2(inMonth.filter((x) => !ROYALTY_CATS.has(x.d.category ?? '')).reduce((s, x) => s + x.t.baseEur, 0))
+      const royalties = round2(inMonth.filter((x) => ROYALTY_CATS.has(x.d.category ?? '')).reduce((s, x) => s + x.t.baseEur, 0))
       const m = Number(k.slice(5, 7))
       return { label: MONTHS[m - 1], full: `${MONTHS[m - 1]} ${k.slice(0, 4)}`, values: { facturas, royalties } }
     })
@@ -274,7 +274,7 @@ export default function Income() {
     rows.map((x) => [
       x.d.issue_date,
       x.d.code ?? '',
-      KIND[x.d.doc_type].label,
+      kindOf(x.d.doc_type).label,
       x.c?.name ?? '',
       x.c?.tax_id ?? x.c?.vat_number ?? '',
       x.d.lines[0]?.concept ?? '',
@@ -322,6 +322,35 @@ export default function Income() {
     }, `${n} documento${n === 1 ? '' : 's'} eliminado${n === 1 ? '' : 's'}`)
   }
   const item = (x: Row): BulkItem => ({ id: x.d.id, date: x.d.issue_date, pending: x.pay.pending, currency: x.d.currency, rate: Number(x.d.exchange_rate || 1), concept: x.d.code ?? x.d.lines[0]?.concept ?? '', meta: x.d.meta as Record<string, unknown> })
+  async function downloadPdfs(rows: Row[]) {
+    if (!rows.length) return
+    setPdfBusy(true)
+    try {
+      const { renderInvoicePdf, loadLogo, pdfName } = await import('@/components/finance/InvoicePdf')
+      const logo = await loadLogo(settings)
+      const docsById = new Map(docs.map((d) => [d.id, d]))
+      const out: { name: string; blob: Blob }[] = []
+      for (const x of rows) {
+        const blob = await renderInvoicePdf({ doc: x.d, contact: x.c, settings, logo, rectifiesCode: x.d.rectifies_id ? docsById.get(x.d.rectifies_id)?.code : null })
+        out.push({ name: pdfName(x.d, x.c), blob })
+      }
+      if (out.length === 1) return downloadBlob(out[0].blob, out[0].name)
+      const { zipSync } = await import('fflate')
+      const used = new Map<string, number>()
+      const entries: Record<string, Uint8Array> = {}
+      for (const f of out) {
+        const n = used.get(f.name) ?? 0
+        used.set(f.name, n + 1)
+        entries[n ? f.name.replace(/\.pdf$/, ` (${n + 1}).pdf`) : f.name] = new Uint8Array(await f.blob.arrayBuffer())
+      }
+      downloadBlob(new Blob([zipSync(entries, { level: 0 }) as BlobPart], { type: 'application/zip' }), `facturas-${label}.zip`)
+      toast.success(`${out.length} facturas en PDF`)
+    } catch (e) {
+      toast.error('No se han podido generar los PDF', { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setPdfBusy(false)
+    }
+  }
   const pendingPicked = picked.filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state) && x.pay.pending > 0)
 
   return (
@@ -329,15 +358,15 @@ export default function Income() {
       <PageHeader
         title="Ingresos"
         icon={<Banknote />}
-        subtitle="Facturas, royalties y liquidaciones en un solo sitio"
+        subtitle="Todas tus facturas emitidas, también las de royalties"
         actions={
           <>
             <PeriodPicker />
             <Button icon={<Download className="size-4" />} onClick={() => exportCsv(list, `ingresos-${label}.csv`)} disabled={!list.length}>
               Exportar
             </Button>
-            <Button icon={<Music2 className="size-4" />} onClick={() => setParams({ nuevo: 'royalty' })}>
-              Nuevo royalty
+            <Button icon={<FileDown className="size-4" />} onClick={() => downloadPdfs(list.filter((x) => x.d.status !== 'draft'))} loading={pdfBusy} disabled={!list.some((x) => x.d.status !== 'draft')} title="Un PDF por factura del periodo, en un .zip">
+              PDFs
             </Button>
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => nav('/ventas/nuevo?tipo=invoice')}>
               Nueva factura
@@ -377,11 +406,11 @@ export default function Income() {
             <CardHeader title="Ingresos por mes" subtitle={`Base imponible en euros · ${label}`} />
             <div className="px-2 pb-3">
               <ColumnChart
-                ariaLabel="Ingresos por mes: facturas y royalties"
+                ariaLabel="Ingresos por mes: trabajos y royalties"
                 data={chart}
                 series={[
-                  { key: 'facturas', label: 'Facturas', color: 'var(--chart-1)' },
-                  { key: 'royalties', label: 'Royalties', color: 'var(--chart-2)' },
+                  { key: 'facturas', label: 'Trabajos y licencias', color: 'var(--chart-1)' },
+                  { key: 'royalties', label: 'Royalties y derechos', color: 'var(--chart-2)' },
                 ]}
               />
             </div>
@@ -410,15 +439,7 @@ export default function Income() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchInput value={q} onChange={setQ} placeholder="Buscar número, cliente, concepto…" className="w-full sm:w-72" />
-        <Segmented
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'all', label: 'Todo' },
-            { value: 'invoice', label: 'Facturas', icon: <FileText className="size-3.5" /> },
-            { value: 'royalty', label: 'Royalties', icon: <Music2 className="size-3.5" /> },
-          ]}
-        />
+        <Select value={cat} onChange={(e) => setCat(e.target.value)} options={settings.income_categories.map((c) => ({ value: c.id, label: c.name }))} placeholder="Todas las categorías" className="w-56" aria-label="Categoría" />
         <Select
           value={state}
           onChange={(e) => setState(e.target.value)}
@@ -444,7 +465,7 @@ export default function Income() {
             columns={columns}
             prefs={prefs}
             selection={sel}
-            onRowClick={(x) => (x.d.doc_type === 'royalty' ? setParams({ ver: x.d.id }) : nav(`/ventas/${x.d.id}`))}
+            onRowClick={(x) => nav(`/ventas/${x.d.id}`)}
             rowClassName={(x) => (x.archived || x.d.status === 'cancelled') && 'opacity-60'}
             footerLabel={`${list.length} documento${list.length === 1 ? '' : 's'}`}
           />
@@ -452,7 +473,7 @@ export default function Income() {
           <EmptyState
             icon={<Banknote className="size-5" />}
             title={all.length ? `Nada que mostrar en ${label}` : 'Aún no hay ingresos'}
-            description={all.length ? 'Cambia el periodo o los filtros.' : 'Crea una factura o registra una liquidación de royalties: cuentan igual en tus impuestos.'}
+            description={all.length ? 'Cambia el periodo o los filtros.' : 'Crea tu primera factura: trabajos, licencias o royalties, todo cuenta igual en tus impuestos.'}
             action={
               <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => nav('/ventas/nuevo?tipo=invoice')}>
                 Nueva factura
@@ -470,6 +491,7 @@ export default function Income() {
           { label: 'Marcar cobrado', icon: <CheckCheck />, onClick: () => setPayOpen(true), disabled: !pendingPicked.length },
           { label: 'Editar', icon: <Pencil />, onClick: () => setEditOpen(true) },
           { label: allArchived ? 'Desarchivar' : 'Archivar', icon: allArchived ? <ArchiveRestore /> : <Archive />, onClick: archive },
+          { label: 'PDF', icon: <FileDown />, onClick: () => downloadPdfs(picked), disabled: pdfBusy },
           { label: 'Exportar', icon: <Download />, onClick: () => exportCsv(picked, `ingresos-seleccion.csv`) },
           { label: 'Eliminar', icon: <Trash2 />, onClick: remove, danger: true },
         ]}
@@ -477,7 +499,6 @@ export default function Income() {
 
       <BulkPayModal open={payOpen} onOpenChange={setPayOpen} direction="in" items={pendingPicked.map(item)} accounts={settings.accounts} run={bulk} />
       <BulkEditModal open={editOpen} onOpenChange={setEditOpen} table="sales_docs" items={picked.map(item)} categories={settings.income_categories} accounts={settings.accounts} run={bulk} />
-      <RoyaltyDrawer doc={drawerDoc} onClose={() => setParams({})} />
     </div>
   )
 }

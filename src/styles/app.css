@@ -13,6 +13,8 @@
   --color-text: var(--text);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
@@ -30,10 +32,13 @@
   --color-chart-2: var(--chart-2);
   --font-sans: var(--font-ui);
   --font-mono: var(--font-mono);
-  --radius-control: 6px;
-  --radius-btn: 8px;
-  --radius-card: 12px;
-  --radius-modal: 16px;
+  /* Radios concéntricos (interior = exterior − relleno) */
+  --radius-control: 10px;
+  --radius-btn: 10px;
+  --radius-tile: 14px;
+  --radius-panel: 18px;
+  --radius-card: 20px;
+  --radius-modal: 24px;
 }
 
 @layer base {
@@ -51,7 +56,10 @@
   }
   body {
     min-height: 100dvh;
-    font-feature-settings: "cv11", "ss01";
+  }
+  h1,
+  h2 {
+    letter-spacing: -0.03em;
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -84,10 +92,32 @@
     background: var(--panel);
     border: 1px solid var(--border-soft);
     border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
   }
   .amount,
   .tabular {
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+  /* Pulsación física: baja 1 px y vuelve con muelle */
+  .press {
+    transition:
+      background-color 150ms ease-out,
+      border-color 150ms ease-out,
+      color 150ms ease-out,
+      opacity 150ms ease-out,
+      box-shadow 150ms ease-out,
+      transform 420ms var(--ease-spring);
+  }
+  .press:active:not(:disabled) {
+    transform: translateY(1px) scale(0.98);
+    transition-duration: 60ms;
+  }
+  /* Píldora que se desliza entre opciones (segmentados y pestañas) */
+  .glide {
+    transition:
+      transform 480ms var(--ease-spring),
+      width 480ms var(--ease-spring);
   }
   .mono {
     font-family: var(--font-mono);
@@ -117,7 +147,8 @@
   .field-input:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    background: var(--panel);
+    box-shadow: 0 0 0 4px var(--accent-soft);
   }
   .field-input::placeholder {
     color: var(--faint);
@@ -210,7 +241,7 @@
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -48%) scale(0.98);
+    transform: translate(-50%, -50%) scale(0.96);
   }
   to {
     opacity: 1;
@@ -219,7 +250,7 @@
 }
 @keyframes slide-in {
   from {
-    transform: translateX(24px);
+    transform: translateX(32px);
     opacity: 0;
   }
   to {
@@ -227,14 +258,59 @@
     opacity: 1;
   }
 }
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 .anim-fade {
-  animation: fade-in 160ms ease-out;
+  animation: fade-in 200ms var(--ease-soft);
 }
 .anim-pop {
-  animation: pop-in 180ms ease-out;
+  animation: pop-in 420ms var(--ease-spring);
 }
 .anim-slide {
-  animation: slide-in 200ms ease-out;
+  animation: slide-in 460ms var(--ease-soft);
+}
+.anim-menu {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-popover-content-transform-origin, top));
+  animation: menu-in 320ms var(--ease-spring);
+}
+/* Entrada de cada página: los bloques suben y aparecen escalonados */
+@media (prefers-reduced-motion: no-preference) {
+  main > div > * {
+    animation: rise 560ms var(--ease-spring) backwards;
+  }
+  main > div > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+  main > div > :nth-child(3) {
+    animation-delay: 80ms;
+  }
+  main > div > :nth-child(4) {
+    animation-delay: 120ms;
+  }
+  main > div > :nth-child(5) {
+    animation-delay: 160ms;
+  }
+  main > div > :nth-child(n + 6) {
+    animation-delay: 200ms;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
