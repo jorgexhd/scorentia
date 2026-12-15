@@ -259,7 +259,7 @@ export default function Income() {
     const months: string[] = []
     const [a, b] = range
     for (let y = Number(a.slice(0, 4)), m = Number(a.slice(5, 7)); `${y}-${String(m).padStart(2, '0')}` <= b.slice(0, 7); m === 12 ? (y++, (m = 1)) : m++) months.push(`${y}-${String(m).padStart(2, '0')}`)
-    if (months.length > 24) return null
+    if (months.length > 24 || months.length < 2) return null // con un solo mes el gráfico no aporta nada
     const pool = all.filter((x) => !['draft', 'cancelled'].includes(x.d.status))
     return months.map((k) => {
       const inMonth = pool.filter((x) => x.d.issue_date.startsWith(k))

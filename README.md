@@ -29,6 +29,8 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 - **PDF con el formato de Holded**, en español o inglés, con tu logo, observaciones, IBAN opcional y pie con número, total, vencimiento y página. La *Nota interna* de cada factura no sale en el PDF.
 - **PDFs para la gestoría**: botón *PDFs* en *Ingresos y facturas* (o selecciona varias facturas): descarga todas las del periodo filtrado en un zip, cada una como «S26T3002 - Cliente.pdf».
 - **Clientes de EE. UU. (W-8BEN / 1042-S)**: en la ficha del cliente indicas cuándo firmaste el W-8BEN y la app te dice hasta cuándo vale (también sale en el calendario). Cada año apuntas el 1042-S (casillas 2 y 7a) y se compara con lo facturado y lo retenido que tienes anotado; si el 1042-S trae una retención que no has anotado, te avisa. Si hay retención, se anota en la factura y se descuenta en la renta como doble imposición internacional.
+- **Escanear facturas de gasto** (gratis, con Gemini): en *Gastos → Escanear facturas* subes varios PDF o fotos a la vez y la IA rellena proveedor, fecha, número, base, IVA, retención, divisa, categoría y régimen (nacional, UE con IVA 0 %, fuera de la UE). El concepto es el nombre del archivo. Nada se guarda hasta que lo apruebas: revisas y corriges cada una, y al pulsar *Crear* se crea el gasto con la factura adjunta, el proveedor nuevo en Contactos si no existía y el pago si ya está pagada. Avisa de facturas repetidas, de importes que no cuadran y de compras que pueden ser bien de inversión. Ver *Escanear facturas* más abajo.
+- **Filtro por meses**: en *Ingresos y facturas* y en *Gastos* el selector de periodo tiene el año, los trimestres y los meses, con flechas para pasar al anterior o al siguiente. El periodo elegido se comparte entre las dos páginas.
 - Gastos con justificante adjunto, IVA deducible, % de afectación, inversión del sujeto pasivo (compras a la UE y fuera de ella), bienes de inversión con amortización y gastos recurrentes (cuota de autónomos, alquiler, gestoría…).
 - **Operador intracomunitario (ROI)**: las facturas de proveedores de la UE que llegan con IVA 0 % se marcan como *bien* o *servicio*; la app calcula el IVA de la autoliquidación (casillas 10/11 y 28–31 o 36–39 del 303) y las lleva al 349 con su clave (A para bienes, I para servicios). Tu NIF-IVA (ES…) sale en las facturas a clientes de la UE.
 - Tesorería: cuentas, cobros y pagos, transferencias y previsión de liquidez a 6 meses.
@@ -113,6 +115,16 @@ Novedades fiscales: la función del servidor lee el **sumario del BOE** de los �
 
 La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisión.
 
+### Escanear facturas
+
+Usa la **misma clave de Gemini** que el asesor (si no la has puesto, la pide al escanear la primera factura).
+
+- Admite PDF y fotos (JPG, PNG, WebP, HEIC) de hasta 3 MB cada una; las fotos grandes se reducen solas antes de enviarlas. Si una pesa más, ábrela con *Nuevo gasto* y adjúntala a mano.
+- Las lee de una en una para no pasar el límite por minuto de la capa gratuita; si Google pide esperar, la app espera y lo reintenta.
+- Qué se envía: **la factura completa** (con tu nombre y tu NIF, que figuran en ella) y la lista de tus categorías de gasto. En la capa gratuita Google puede usar lo que le envías para mejorar sus productos; si no te parece bien, registra esas facturas a mano.
+- Si el proveedor ya está en Contactos lo reconoce por el NIF o el nombre, y repite la categoría que usaste con él la última vez.
+- Revisa siempre lo que propone antes de aprobarlo: es una ayuda para no teclear, no una contabilidad automática. *Revisar en detalle* abre el formulario completo del gasto con la factura ya adjunta.
+
 ---
 
 ## Correo de Gmail (opcional, gratis)
@@ -144,6 +156,8 @@ Cómo funciona: el permiso de Google (*refresh token*) se guarda cifrado en una 
 
 **El asesor dice que falta la clave.** Pégala en *Asesor IA → Clave de Gemini*. Si la pusiste en Vercel, vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
 
+**Escanear facturas dice que necesita la función /api.** El escáner funciona en la app publicada en Vercel y con `npm run dev`; con `vite preview` u otro servidor estático no hay funciones de servidor.
+
 ---
 
 ## Límites del plan gratuito
@@ -155,7 +169,7 @@ Cómo funciona: el permiso de Google (*refresh token*) se guarda cifrado en una 
 | Supabase · inactividad | El proyecto se pausa tras 7 días sin uso | Se reactiva desde el panel de Supabase con un clic (no se pierde nada). Usándola cada semana no ocurre. |
 | Vercel · Hobby | Uso personal sin coste | Sobrado para una persona |
 | Gmail API | Gratis, con un límite por segundo muy alto | Sin límite práctico para uso personal. Cada correo que envías admite hasta 25 MB de adjuntos |
-| Gemini · capa gratuita | Unas pocas consultas por minuto y un tope diario | Más que suficiente para pedir un análisis de vez en cuando |
+| Gemini · capa gratuita | Unas pocas consultas por minuto y un tope diario | Más que suficiente para pedir un análisis de vez en cuando y escanear las facturas del mes |
 
 Si algún día necesitas más espacio para audio, el plan Pro de Supabase cuesta 25 $/mes (100 GB).
 
@@ -195,7 +209,7 @@ src/
   hooks/        datos con TanStack Query, tema, sesión, periodo
   components/   UI base, Kanban, archivos y audio, formularios, PDF de facturas, gráficos
   pages/        una página por sección
-api/            funciones de Vercel (asesor IA: Gemini + BOE)
+api/            funciones de Vercel (asesor IA: Gemini + BOE; lectura de facturas con Gemini)
 supabase/       esquema SQL con permisos y seguridad por usuario
 ```
 

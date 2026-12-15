@@ -25,6 +25,7 @@ import {
   Receipt,
   Repeat,
   Scale,
+  ScanLine,
   Trash2,
   Umbrella,
   Users,
@@ -49,6 +50,7 @@ import { useConfirm } from '@/components/ui/overlay'
 import { BulkBar, ColumnPicker, DataTable, useColumnPrefs, useSelection, type Column } from '@/components/DataTable'
 import { BulkEditModal, BulkPayModal, MoneyCell, type BulkItem } from '@/components/finance/BulkModals'
 import { blankExpense, ExpenseDrawer } from '@/components/finance/ExpenseForm'
+import { ScanInvoicesModal } from '@/components/finance/ScanInvoices'
 import type { Contact, Expense } from '@/lib/types'
 
 /** Un icono por categoría para reconocerlas de un vistazo. */
@@ -102,6 +104,7 @@ export default function Expenses() {
   const [showArchived, setShowArchived] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
+  const [scanOpen, setScanOpen] = useState(false)
   const today = todayISO()
   const contactById = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts])
   const projectName = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects])
@@ -374,6 +377,9 @@ export default function Expenses() {
             <Button icon={<Download className="size-4" />} onClick={() => exportCsv(list, `gastos-${label}.csv`)} disabled={!list.length}>
               Exportar
             </Button>
+            <Button icon={<ScanLine className="size-4" />} onClick={() => setScanOpen(true)}>
+              Escanear facturas
+            </Button>
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
               Nuevo gasto
             </Button>
@@ -461,9 +467,14 @@ export default function Expenses() {
                 title={expenses.length ? `Sin gastos en ${label}` : 'Registra tu primer gasto'}
                 description="Plugins, librerías, cuota de autónomos, gestoría, equipo… Adjunta la factura y scorentia. calcula el IVA deducible y el gasto fiscal."
                 action={
-                  <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
-                    Nuevo gasto
-                  </Button>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button icon={<ScanLine className="size-4" />} onClick={() => setScanOpen(true)}>
+                      Escanear facturas
+                    </Button>
+                    <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setParams({ nuevo: '1' })}>
+                      Nuevo gasto
+                    </Button>
+                  </div>
                 }
               />
             )}
@@ -535,6 +546,7 @@ export default function Expenses() {
       <BulkPayModal open={payOpen} onOpenChange={setPayOpen} direction="out" items={pendingPicked.map(item)} accounts={settings.accounts} run={bulk} />
       <BulkEditModal open={editOpen} onOpenChange={setEditOpen} table="expenses" items={picked.map(item)} categories={settings.expense_categories} accounts={settings.accounts} run={bulk} />
       <ExpenseDrawer expense={open} onClose={close} initialFiles={fresh ? mailFiles.current : undefined} />
+      <ScanInvoicesModal open={scanOpen} onOpenChange={setScanOpen} />
     </div>
   )
 }

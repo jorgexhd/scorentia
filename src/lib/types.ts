@@ -460,6 +460,8 @@ export interface ExpenseMeta {
   vat_period?: string
   /** Cuenta contable (PGC) elegida a mano; si no, la de la categoría. */
   ledger_account?: string
+  /** Creado a partir de la lectura automática de la factura (Escanear facturas). */
+  scanned?: boolean
 }
 
 export interface Expense extends BaseRow {
