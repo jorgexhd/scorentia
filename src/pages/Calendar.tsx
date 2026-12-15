@@ -6,7 +6,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, FileText, FolderKanban, Landma
 import { useRows } from '@/hooks/useData'
 import { useFinance, useWorkflowIndex } from '@/hooks/useDomain'
 import { capFirst, cn, isoDate, money, todayISO } from '@/lib/format'
-import { itemStage, projectStage } from '@/lib/projects'
+import { projectStage } from '@/lib/projects'
 import { contactMeta, w8benExpiry } from '@/lib/catalog'
 import { docPayState, expensePayState, isIncomeDoc, isRealExpense, taxDeadlines } from '@/lib/tax'
 import { Button, Card, PageHeader, PageSkeleton } from '@/components/ui'
@@ -24,7 +24,7 @@ interface Ev {
 }
 
 const KIND: Record<Kind, { label: string; icon: typeof Music2; cls: string }> = {
-  cue: { label: 'Cues', icon: Music2, cls: 'bg-accent-soft text-text' },
+  cue: { label: 'Entregados', icon: Music2, cls: 'bg-accent-soft text-text' },
   project: { label: 'Proyectos', icon: FolderKanban, cls: 'bg-accent text-on-accent' },
   invoice: { label: 'Cobros', icon: FileText, cls: 'bg-success-soft text-text' },
   expense: { label: 'Pagos', icon: Receipt, cls: 'bg-raised text-text' },
@@ -46,11 +46,11 @@ export default function Calendar() {
   const events = useMemo(() => {
     const list: Ev[] = []
     const active = new Map(projects.filter((p) => !p.archived).map((p) => [p.id, p]))
+    // Cues y canciones: el día en que los entregaste (la fecha límite es la del proyecto)
     for (const it of items) {
       const p = active.get(it.project_id)
       if (!p || !it.due_date) continue
-      const done = itemStage(it, idx)?.is_done
-      list.push({ id: it.id, kind: 'cue', date: it.due_date, title: it.title, sub: p.name, href: `/proyectos/${p.id}?cue=${it.id}`, overdue: !done && it.due_date < today })
+      list.push({ id: it.id, kind: 'cue', date: it.due_date, title: it.title, sub: `${p.name} · entregado`, href: `/proyectos/${p.id}?cue=${it.id}` })
     }
     for (const p of active.values()) {
       if (!p.due_date) continue

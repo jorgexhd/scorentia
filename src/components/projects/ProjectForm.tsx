@@ -113,7 +113,7 @@ export function ProjectFormModal({ open, onOpenChange, initial, defaults }: { op
         />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Inicio" type="date" value={p.start_date ?? ''} onChange={(e) => set({ start_date: e.target.value || null })} />
-          <Input label="Entrega" type="date" value={p.due_date ?? ''} onChange={(e) => set({ due_date: e.target.value || null })} />
+          <Input label="Fecha límite" type="date" value={p.due_date ?? ''} onChange={(e) => set({ due_date: e.target.value || null })} />
         </div>
         <div className="grid grid-cols-[1fr_96px] gap-3">
           <AmountInput label="Presupuesto / fee acordado" value={p.budget ?? null} onChange={(n) => set({ budget: n || null })} placeholder="—" />

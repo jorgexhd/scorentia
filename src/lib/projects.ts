@@ -41,6 +41,17 @@ export function itemStage(item: Item, idx: WorkflowIndex): Stage | undefined {
 }
 
 /**
+ * ¿Ya lo has entregado? Sí en las etapas terminadas y en la última abierta (En revisión):
+ * ahí la canción o el cue ya está en manos del cliente.
+ */
+export function isDeliveredStage(stage: Stage | undefined, idx: Pick<WorkflowIndex, 'stages'>): boolean {
+  if (!stage) return false
+  if (stage.is_done) return true
+  const open = idx.stages.filter((s) => !s.is_done)
+  return open.length > 1 && open[open.length - 1].id === stage.id
+}
+
+/**
  * Estado general del proyecto a partir de sus cues/canciones:
  *  - sin elementos o todos sin empezar → primera etapa
  *  - todos terminados → etapa final

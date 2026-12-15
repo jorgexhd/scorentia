@@ -2,12 +2,12 @@ import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
-import { ArrowRight, Banknote, CalendarClock, Check, FolderKanban, Music2, Receipt, Sparkles, TrendingUp, UserPlus, Wallet } from 'lucide-react'
+import { ArrowRight, Banknote, CalendarClock, Check, FolderKanban, Receipt, Sparkles, TrendingUp, UserPlus, Wallet } from 'lucide-react'
 import { useRows } from '@/hooks/useData'
 import { useFinance, useWorkflowIndex } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { capFirst, cn, daysUntil, fmtDate, fmtShort, money, num, relativeDue, round2, todayISO } from '@/lib/format'
-import { itemStage, projectProgress, projectStage, projectWorkflow } from '@/lib/projects'
+import { isDeliveredStage, itemStage, projectProgress, projectStage, projectWorkflow } from '@/lib/projects'
 import { currentQuarter, docPayState, docRate, isIncomeDoc, model130, model303, monthlySeries, nextDeadline, noWithholdingReserve, periodSummary, quarterRange, withholdingModel, type Quarter } from '@/lib/tax'
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageSkeleton, Progress, toneOf, type Tone } from '@/components/ui'
 import { ColumnChart } from '@/components/charts/ColumnChart'
@@ -63,23 +63,20 @@ export default function Dashboard() {
 
   const deliveries = useMemo(() => {
     const active = new Map(projects.filter((p) => !p.archived).map((p) => [p.id, p]))
-    const list: { id: string; title: string; sub: string; date: string; href: string; kind: 'item' | 'project' }[] = []
+    const list: { id: string; title: string; sub: string; date: string; href: string }[] = []
     // Lo que está en la última etapa abierta (En revisión) ya lo has entregado: si la fecha pasó, no es un retraso tuyo.
     const open = idx.stages.filter((s) => !s.is_done)
     const waiting = open.length > 1 ? open[open.length - 1].id : null
     const waitingLate = (stageId: string | undefined, date: string) => !!waiting && stageId === waiting && (daysUntil(date) ?? 0) < 0
-    for (const it of items) {
-      const p = active.get(it.project_id)
-      const st = itemStage(it, idx)
-      if (!p || !it.due_date || st?.is_done || waitingLate(st?.id, it.due_date)) continue
-      list.push({ id: it.id, title: it.title, sub: p.name, date: it.due_date, href: `/proyectos/${p.id}?cue=${it.id}`, kind: 'item' })
-    }
+    // Las fechas límite son las de los proyectos (la de un cue o canción es la de entrega real)
     for (const p of active.values()) {
       if (!p.due_date) continue
       const its = items.filter((i) => i.project_id === p.id)
       const st = projectStage(p, its, idx).stage
       if (st?.is_done || waitingLate(st?.id, p.due_date)) continue
-      list.push({ id: p.id, title: p.name, sub: 'Entrega del proyecto', date: p.due_date, href: `/proyectos/${p.id}`, kind: 'project' })
+      const sent = its.filter((i) => isDeliveredStage(itemStage(i, idx), idx)).length
+      const plural = (projectWorkflow(p, idx)?.item_label_plural ?? 'cues').toLowerCase()
+      list.push({ id: p.id, title: p.name, sub: its.length ? `Entregados ${sent} de ${its.length} ${plural}` : 'Fecha límite del proyecto', date: p.due_date, href: `/proyectos/${p.id}` })
     }
     return list.filter((x) => (daysUntil(x.date) ?? 99) <= 21).sort((a, b) => a.date.localeCompare(b.date))
   }, [projects, items, idx])
@@ -260,16 +257,16 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="overflow-hidden">
-          <CardHeader title="Próximas entregas" subtitle="Cues y proyectos con fecha en las próximas 3 semanas" action={<Button variant="ghost" size="sm" onClick={() => nav('/calendario')}>Calendario</Button>} />
+          <CardHeader title="Próximas entregas" subtitle="Proyectos con fecha límite en las próximas 3 semanas" action={<Button variant="ghost" size="sm" onClick={() => nav('/calendario')}>Calendario</Button>} />
           {deliveries.length ? (
             <ul className="divide-y divide-border-soft border-t border-border-soft">
               {deliveries.slice(0, 7).map((x) => {
                 const days = daysUntil(x.date) ?? 0
                 return (
-                  <li key={x.kind + x.id}>
+                  <li key={x.id}>
                     <Link to={x.href} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
-                      <span className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-full', x.kind === 'item' ? 'bg-raised text-muted' : 'bg-accent-soft text-accent')}>
-                        {x.kind === 'item' ? <Music2 className="size-3.5" /> : <FolderKanban className="size-3.5" />}
+                      <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+                        <FolderKanban className="size-3.5" />
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-medium">{x.title}</div>

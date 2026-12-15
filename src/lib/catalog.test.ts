@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attributeIncome, contractOf, contractSummary, listenTarget, sumIncome, w8benExpiry } from './catalog'
+import { attributeIncome, contractOf, contractSummary, listenTarget, safeLink, sumIncome, w8benExpiry } from './catalog'
 import type { DocLine, Item, Project, SalesDoc } from './types'
 
 const line = (price: number, p: Partial<DocLine> = {}): DocLine => ({ id: Math.random().toString(36).slice(2), concept: 'x', qty: 1, price, discount: 0, vat: 0, irpf: 0, ...p })
@@ -80,5 +80,19 @@ describe('listenTarget', () => {
   it('los catálogos de publishers van como industria, sin reproductor', () => {
     expect(listenTarget('https://s.disco.ac/abcd')).toEqual({ platform: 'Disco', streaming: false })
     expect(listenTarget('https://www.publisher-catalog.com/albums/123')).toEqual({ platform: 'publisher-catalog.com', streaming: false })
+  })
+})
+
+describe('safeLink (enlace de stems)', () => {
+  it('acepta enlaces web y completa el https', () => {
+    expect(safeLink('https://www.dropbox.com/scl/fo/abc/xyz?rlkey=1&dl=0')).toBe('https://www.dropbox.com/scl/fo/abc/xyz?rlkey=1&dl=0')
+    expect(safeLink('  we.tl/t-AbC123 ')).toBe('https://we.tl/t-AbC123')
+    expect(listenTarget(safeLink('dropbox.com/sh/x')!).platform).toBe('Dropbox')
+  })
+  it('rechaza lo que no es una dirección web', () => {
+    expect(safeLink('')).toBeNull()
+    expect(safeLink('javascript:alert(1)')).toBeNull()
+    expect(safeLink('stems finales')).toBeNull()
+    expect(safeLink('ftp://servidor.com/stems')).toBeNull()
   })
 })

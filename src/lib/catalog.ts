@@ -194,6 +194,18 @@ export function normalizeUrl(raw: string) {
   return /^https?:\/\//i.test(t) ? t : `https://${t}`
 }
 
+/** El enlace listo para abrir, o null si no es una dirección web válida. */
+export function safeLink(raw: string | null | undefined): string | null {
+  const t = normalizeUrl(raw ?? '')
+  if (!t) return null
+  try {
+    const u = new URL(t)
+    return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : null
+  } catch {
+    return null
+  }
+}
+
 function prettyHost(host: string) {
   const h = host.replace(/^www\./, '')
   return h

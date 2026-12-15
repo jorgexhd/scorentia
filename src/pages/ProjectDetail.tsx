@@ -1,13 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Archive, ArchiveRestore, ChevronLeft, Clock, FileText, Headphones, ListPlus, MessageSquareText, Music, MoreHorizontal, Pencil, Plus, Receipt, Trash2, Wand2, FileSignature, Paperclip } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, ChevronLeft, Clock, FileText, Headphones, Layers, ListPlus, MessageSquareText, Music, MoreHorizontal, Pencil, Plus, Receipt, Trash2, Wand2, FileSignature, Paperclip } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useWorkflowIndex } from '@/hooks/useDomain'
 import { db } from '@/lib/db'
 import { cn, fmtDate, fmtShort, money, relativeDue, daysUntil } from '@/lib/format'
-import { firstStatusOfStage, projectProgress, projectStage } from '@/lib/projects'
+import { firstStatusOfStage, isDeliveredStage, projectProgress, projectStage } from '@/lib/projects'
 import { docPayState, docRate, docTotals, expenseTotals } from '@/lib/tax'
-import { attributeIncome, contractOf, contractSummary, incomeBy, placementsOf, projectMeta, sumIncome, type IncomeEntry } from '@/lib/catalog'
+import { attributeIncome, contractOf, contractSummary, incomeBy, itemMeta, listenTarget, placementsOf, projectMeta, sumIncome, type IncomeEntry } from '@/lib/catalog'
 import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
 import type { FileKind, FileRow, Item, Project, ProjectMeta } from '@/lib/types'
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageSkeleton, Progress, Segmented, Select, Stat, Table, Tabs, Textarea, toneBg, toneOf } from '@/components/ui'
@@ -219,7 +219,7 @@ export default function ProjectDetail() {
               ))}
           </div>
         </div>
-        <Stat label="Entrega" value={project.due_date ? fmtShort(project.due_date) : '—'} hint={project.due_date ? ((daysUntil(project.due_date) ?? 0) >= 14 ? `en ${daysUntil(project.due_date)} días` : relativeDue(project.due_date)) : 'Sin fecha'} tone={daysUntil(project.due_date) !== null && daysUntil(project.due_date)! < 0 && !stage?.is_done ? 'danger' : undefined} />
+        <Stat label="Fecha límite" value={project.due_date ? fmtShort(project.due_date) : '—'} hint={project.due_date ? ((daysUntil(project.due_date) ?? 0) >= 14 ? `en ${daysUntil(project.due_date)} días` : relativeDue(project.due_date)) : 'Sin fecha'} tone={daysUntil(project.due_date) !== null && daysUntil(project.due_date)! < 0 && !isDeliveredStage(stage, idx) ? 'danger' : undefined} />
         {incomeTotals.total !== 0 ? (
           <Stat
             label="Ingresos"
@@ -322,7 +322,7 @@ export default function ProjectDetail() {
                 <th className="w-12">#</th>
                 <th>Título</th>
                 <th className="w-64">Estado</th>
-                <th>Entrega</th>
+                <th>Entregada</th>
                 <th>Duración</th>
                 <th className="num">Versiones</th>
                 <th className="num">Feedback</th>
@@ -342,6 +342,7 @@ export default function ProjectDetail() {
                       <button className="font-medium hover:underline text-left" onClick={() => setCue(i.id)}>
                         {i.title}
                       </button>
+                      <StemsChip item={i} className="ml-2 align-middle text-[12px]" />
                     </td>
                     <td>
                       <Select
@@ -432,6 +433,28 @@ function SongContract({ item, project }: { item: Item; project: Project }) {
   )
 }
 
+/** Acceso directo a la carpeta de stems (no abre la ficha ni arrastra la tarjeta). */
+function StemsChip({ item, className }: { item: Item; className?: string }) {
+  const url = itemMeta(item).stems_url
+  if (!url) return null
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full text-faint hover:text-accent', className)}
+      title={`Abrir los stems (${listenTarget(url).platform})`}
+      aria-label={`Abrir los stems de «${item.title}»`}
+    >
+      <Layers className="size-3" />
+      Stems
+    </a>
+  )
+}
+
 function ItemCard({ item, project, files, showStatus, dragging, onOpen, currency }: { item: Item; project: Project; files: FileRow[]; showStatus: boolean; dragging?: boolean; onOpen: () => void; currency: string }) {
   const { idx } = useWorkflowIndex()
   const st = item.status_id ? idx.statusById.get(item.status_id) : undefined
@@ -439,7 +462,6 @@ function ItemCard({ item, project, files, showStatus, dragging, onOpen, currency
   const versions = files.filter((f) => f.kind === 'version')
   const lastV = versions.length ? Math.max(...versions.map((v) => v.version ?? 1)) : 0
   const briefs = files.filter((f) => f.kind === 'brief').length
-  const due = daysUntil(item.due_date)
   const placements = placementsOf(item).length
   const own = contractOf(item, project)
   const songContract = own.inherited ? null : own.contract
@@ -471,9 +493,14 @@ function ItemCard({ item, project, files, showStatus, dragging, onOpen, currency
           )}
         </div>
       )}
-      {(item.due_date || lastV > 0 || briefs > 0 || item.fee || item.duration || feedbackCounts(item).total > 0) && (
+      {(item.due_date || lastV > 0 || briefs > 0 || item.fee || item.duration || feedbackCounts(item).total > 0 || itemMeta(item).stems_url) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
-          {item.due_date && <span className={cn(due !== null && due < 0 && !stage?.is_done && 'text-danger', due !== null && due >= 0 && due <= 2 && !stage?.is_done && 'text-warning')}>{fmtShort(item.due_date)}</span>}
+          {item.due_date && (
+            <span className="inline-flex items-center gap-1" title={`Entregada el ${fmtDate(item.due_date, "d 'de' MMMM 'de' yyyy")}`}>
+              <Check className="size-3" />
+              {fmtShort(item.due_date)}
+            </span>
+          )}
           {item.duration && <span className="tabular">{item.duration}</span>}
           {lastV > 0 && (
             <span className="inline-flex items-center gap-1">
@@ -487,6 +514,7 @@ function ItemCard({ item, project, files, showStatus, dragging, onOpen, currency
             </span>
           )}
           <FeedbackChip item={item} />
+          <StemsChip item={item} />
           {item.fee ? <span className="ml-auto tabular">{money(item.fee, currency, { decimals: 0 })}</span> : null}
         </div>
       )}
@@ -592,7 +620,7 @@ function ProjectFiles({ projectId, items }: { projectId: string; items: Item[] }
         </div>
       </Card>
       <Card>
-        <CardHeader title="Archivos de los cues" subtitle="Versiones, briefs y stems subidos en cada cue o canción" />
+        <CardHeader title="Archivos de los cues" subtitle="Versiones, briefs y otros archivos subidos en cada cue o canción" />
         <div className="px-4 pb-4">
           {itemFiles
             .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))

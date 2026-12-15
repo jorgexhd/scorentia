@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Banknote, Clock, FileSignature, FileText, Music, Trash2, Layers, Tv } from 'lucide-react'
+import { Banknote, Clock, Copy, ExternalLink, FileSignature, FileText, Link2, Music, Paperclip, Pencil, Trash2, Layers, Tv, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { useRows } from '@/hooks/useData'
 import { useWorkflowIndex } from '@/hooks/useDomain'
-import { attributeIncome, CONTRACT_LABEL, contractOf, itemMeta, placementsOf, sumIncome } from '@/lib/catalog'
+import { attributeIncome, CONTRACT_LABEL, contractOf, itemMeta, listenTarget, placementsOf, safeLink, sumIncome } from '@/lib/catalog'
 import { cn, fmtDate, fmtShort, money } from '@/lib/format'
 import type { FileRow, Item, ItemMeta, Project } from '@/lib/types'
 import { AmountInput, Button, Input, Select, Textarea } from '../ui'
@@ -25,6 +26,103 @@ function Section({ title, icon, children, count }: { title: string; icon: React.
       </h4>
       {children}
     </section>
+  )
+}
+
+/** Enlace a la carpeta de stems (Dropbox, Drive, WeTransfer…). */
+function StemsLink({ url, onChange }: { url: string | null | undefined; onChange: (url: string | null) => void }) {
+  const [editing, setEditing] = useState(!url)
+  const [text, setText] = useState(url ?? '')
+  useEffect(() => {
+    setText(url ?? '')
+    setEditing(!url)
+  }, [url])
+
+  const commit = () => {
+    if (!text.trim()) {
+      if (url) onChange(null)
+      return
+    }
+    const href = safeLink(text)
+    if (!href) return toast.error('Eso no parece un enlace. Cópialo desde Dropbox con «Copiar enlace».')
+    if (href === url) setEditing(false)
+    else onChange(href)
+  }
+
+  if (url && !editing)
+    return (
+      <div className="flex items-center gap-3 rounded-tile border border-border-soft bg-panel p-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-raised text-muted">
+          <Link2 className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13.5px] font-semibold">Stems en {listenTarget(url).platform}</div>
+          <div className="truncate text-[12px] text-faint">{url.replace(/^https?:\/\//, '')}</div>
+        </div>
+        <a href={url} target="_blank" rel="noopener noreferrer" className="press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-btn border border-border bg-panel px-3 text-[13px] font-medium hover:bg-hover">
+          Abrir <ExternalLink className="size-3.5" />
+        </a>
+        <div className="flex shrink-0">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Copiar enlace"
+            onClick={() => navigator.clipboard.writeText(url).then(() => toast.success('Enlace copiado'), () => toast.error('No se pudo copiar'))}
+          >
+            <Copy className="size-4" />
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Cambiar enlace" onClick={() => setEditing(true)}>
+            <Pencil className="size-4" />
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Quitar enlace" onClick={() => onChange(null)}>
+            <X className="size-4" />
+          </Button>
+        </div>
+      </div>
+    )
+
+  return (
+    <form
+      className="flex items-start gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        commit()
+      }}
+    >
+      <Input
+        wrapClass="min-w-0 flex-1"
+        type="text"
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+        aria-label="Enlace a los stems"
+        placeholder="Pega el enlace de Dropbox, Drive o WeTransfer"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          // Al salir del campo se guarda solo si es un enlace válido; el aviso sale al pulsar Guardar
+          const href = safeLink(text)
+          if (href && href !== url) onChange(href)
+        }}
+        autoFocus={!!url}
+        hint={url ? undefined : 'Los stems no se suben aquí: guarda el enlace a la carpeta donde los tengas.'}
+      />
+      <Button type="submit" disabled={!text.trim()}>
+        Guardar
+      </Button>
+      {url && (
+        <Button
+          variant="ghost"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setText(url)
+            setEditing(false)
+          }}
+        >
+          Cancelar
+        </Button>
+      )}
+    </form>
   )
 }
 
@@ -97,7 +195,13 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
       <div className="space-y-7">
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
           <Select label="Estado" value={draft.status_id ?? ''} onChange={(e) => e.target.value && (setDraft({ ...draft, status_id: e.target.value }), setStatus(item, e.target.value))} options={statusOptions} wrapClass="col-span-2 md:col-span-1" />
-          <Input label="Fecha de entrega" type="date" value={draft.due_date ?? ''} onChange={(e) => save({ due_date: e.target.value || null })} />
+          <Input
+            label="Entregada el"
+            type="date"
+            value={draft.due_date ?? ''}
+            onChange={(e) => save({ due_date: e.target.value || null })}
+            hint={project.due_date ? `Límite del proyecto: ${fmtShort(project.due_date)}` : 'Se pone sola al enviarla'}
+          />
           <Input label="Nº" type="number" min={0} value={draft.number ?? ''} onChange={(e) => setDraft({ ...draft, number: e.target.value === '' ? null : Number(e.target.value) })} onBlur={blurSave('number')} />
           <Input label="Duración" placeholder="2:30" value={draft.duration ?? ''} onChange={(e) => setDraft({ ...draft, duration: e.target.value })} onBlur={blurSave('duration')} className="tabular" />
           <Input label="BPM" type="number" min={0} value={draft.bpm ?? ''} onChange={(e) => setDraft({ ...draft, bpm: e.target.value === '' ? null : Number(e.target.value) })} onBlur={blurSave('bpm')} />
@@ -171,11 +275,15 @@ export function ItemDrawer({ item, project, onClose }: { item: Item | undefined;
           <DropZone compact accept="application/pdf,image/*,.pdf,.doc,.docx,.txt" label="Añadir brief" hint="PDF, imagen o documento" onFiles={(fs) => fs.forEach((f) => upload(f, { entity_type: 'item', entity_id: item.id, project_id: project.id, kind: 'brief' }))} />
         </Section>
 
-        <Section title="Stems y otros archivos" icon={<Layers />} count={others.length}>
+        <Section title="Stems" icon={<Layers />}>
+          <StemsLink url={itemMeta(draft).stems_url} onChange={(stems_url) => saveMeta({ stems_url })} />
+        </Section>
+
+        <Section title="Otros archivos" icon={<Paperclip />} count={others.length}>
           {others.map((f) => (
             <FileLine key={f.id} file={f} onPreview={setPreview} />
           ))}
-          <DropZone compact label="Añadir stems, referencias o partituras" onFiles={(fs) => fs.forEach((f) => upload(f, { entity_type: 'item', entity_id: item.id, project_id: project.id, kind: /stem/i.test(f.name) ? 'stem' : 'reference' }))} />
+          <DropZone compact label="Añadir referencias o partituras" onFiles={(fs) => fs.forEach((f) => upload(f, { entity_type: 'item', entity_id: item.id, project_id: project.id, kind: /stem/i.test(f.name) ? 'stem' : 'reference' }))} />
         </Section>
 
         <Section title="Actividad" icon={<Clock />}>

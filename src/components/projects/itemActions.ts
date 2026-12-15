@@ -2,7 +2,8 @@ import { useCallback } from 'react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useLog, useWorkflowIndex } from '@/hooks/useDomain'
 import { db } from '@/lib/db'
-import { nextPosition, projectWorkflow } from '@/lib/projects'
+import { isDeliveredStage, nextPosition, projectWorkflow } from '@/lib/projects'
+import { todayISO } from '@/lib/format'
 import type { Item, Project } from '@/lib/types'
 import { useConfirm } from '../ui/overlay'
 
@@ -21,10 +22,16 @@ export function useItemActions(project: Project | undefined) {
       if (item.status_id === statusId && !Object.keys(extra).length) return
       const st = idx.statusById.get(statusId)
       const stage = st ? idx.stageById.get(st.stage_id) : undefined
-      const prev = item.status_id ? idx.statusById.get(item.status_id)?.name : 'Sin estado'
+      const prevSt = item.status_id ? idx.statusById.get(item.status_id) : undefined
+      const prev = item.status_id ? prevSt?.name : 'Sin estado'
+      // Al pasar a revisión o a entregado se apunta hoy como fecha de entrega, si no tenía
+      // (solo al entrar: reordenar una canción ya entregada no le pone fecha)
+      const wasDelivered = isDeliveredStage(prevSt ? idx.stageById.get(prevSt.stage_id) : undefined, idx)
+      const delivered = !item.due_date && !wasDelivered && isDeliveredStage(stage, idx) ? { due_date: todayISO() } : {}
       await m.update(item.id, {
         status_id: statusId,
         completed_at: stage?.is_done ? (item.completed_at ?? new Date().toISOString()) : null,
+        ...delivered,
         ...extra,
       })
       if (item.status_id !== statusId) log(`«${item.title}»: ${prev} → ${st?.name}`, { project_id: item.project_id, item_id: item.id })

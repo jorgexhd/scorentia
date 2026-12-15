@@ -298,6 +298,8 @@ export interface ItemMeta {
   /** Contrato propio de la canción (si no, vale el del proyecto). */
   contract?: ContractInfo | null
   placements?: Placement[]
+  /** Enlace a los stems (Dropbox, Drive, WeTransfer…): no se suben a la app. */
+  stems_url?: string | null
 }
 
 export interface Item extends BaseRow {
@@ -306,6 +308,7 @@ export interface Item extends BaseRow {
   title: string
   number: number | null
   position: number
+  /** Fecha en que se entregó (la fecha límite es la del proyecto). La columna conserva su nombre antiguo. */
   due_date: ISODate | null
   duration: string | null
   bpm: number | null

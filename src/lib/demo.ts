@@ -59,21 +59,21 @@ export async function loadDemoData() {
     wfAlbum?.id,
     ['Rise of the Ninth', 'Ashes Over Valor', 'Iron Requiem', 'The Long Dawn', 'Shatterpoint', 'Hollow Crown', 'Last Light Protocol', 'Echoes of Titans', 'Undertow', 'Kingdom Fall'],
     [1, 1, 1, 0.85, 0.7, 0.55, 0.45, 0.3, 0.15, 0],
-    (i) => ({ bpm: [120, 90, 140, 76, 128, 100, 132, 84, 110, 95][i], musical_key: ['D min', 'C min', 'E min', 'F maj', 'G min', 'A min', 'C# min', 'Bb min', 'F min', 'D maj'][i], duration: ['2:31', '2:48', '2:15', '3:02', '2:22', '2:40', '2:19', '2:55', '2:33', '2:44'][i] }),
+    (i) => ({ due_date: i <= 4 ? ago(34 - i * 6) : null, bpm: [120, 90, 140, 76, 128, 100, 132, 84, 110, 95][i], musical_key: ['D min', 'C min', 'E min', 'F maj', 'G min', 'A min', 'C# min', 'Bb min', 'F min', 'D maj'][i], duration: ['2:31', '2:48', '2:15', '3:02', '2:22', '2:40', '2:19', '2:55', '2:33', '2:44'][i] }),
   )
   const pTrailer = mkProject(
     { name: 'Tráiler «Las horas quietas»', client_id: faro.id!, type: 'Tráiler', budget: 2400, start_date: ago(12), due_date: ahead(5), description: 'Tráiler teaser (1:10) y spot TV (0:30). Tono íntimo que crece a épico en el último tercio.' },
     wfCues?.id,
     ['1M1 · Teaser 1:10', '1M2 · Spot TV 0:30', '1M3 · Versión redes 0:15'],
     [0.75, 0.5, 0.1],
-    (i) => ({ due_date: [ahead(2), ahead(5), ahead(9)][i], fee: [1400, 700, 300][i], duration: ['1:10', '0:30', '0:15'][i] }),
+    (i) => ({ due_date: i === 0 ? ago(1) : null, fee: [1400, 700, 300][i], duration: ['1:10', '0:30', '0:15'][i] }),
   )
   const pGame = mkProject(
     { name: 'OST «Moss & Iron»', client_id: pixel.id!, type: 'Videojuego', budget: 9000, start_date: ago(120), due_date: ahead(60), description: 'Banda sonora adaptativa: exploración, combate (3 capas de intensidad) y menús. Entrega en loops para Wwise.' },
     wfCues?.id,
     ['Main Theme', 'Forest Exploration (loop)', 'Combat · capa 1', 'Combat · capa 2', 'Boss · Iron Warden', 'Credits'],
     [1, 0.8, 0.6, 0.45, 0.2, 0],
-    (i) => ({ due_date: i < 2 ? null : ahead(10 + i * 7), fee: 1500 }),
+    (i) => ({ due_date: [ago(70), ago(9)][i] ?? null, fee: 1500 }),
   )
   mkProject(
     { name: 'Trailer pack Kraken', client_id: kraken.id!, type: 'Tráiler', budget: 2500, currency: 'GBP', start_date: ago(230), due_date: ago(200) },
