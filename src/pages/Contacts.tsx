@@ -5,7 +5,7 @@ import { useRows } from '@/hooks/useData'
 import { contactRegime, countryName, flag, REGIME_SHORT } from '@/lib/countries'
 import { downloadCsv } from '@/lib/csv'
 import { cn, initials, money, todayISO } from '@/lib/format'
-import { docPayState, docTotals, expenseTotals, isIncomeDoc, isRealExpense } from '@/lib/tax'
+import { docPayState, docRate, docTotals, expenseTotals, isIncomeDoc, isRealExpense } from '@/lib/tax'
 import type { Contact } from '@/lib/types'
 import { Badge, Button, Card, EmptyState, PageHeader, PageSkeleton, SearchInput, Table, Tabs } from '@/components/ui'
 import { ContactFormModal, emptyContact } from '@/components/ContactForm'
@@ -48,7 +48,7 @@ export default function Contacts() {
       s.billed += t.baseEur
       if (d.issue_date.startsWith(year)) s.billedYear += t.baseEur
       const p = docPayState(d, movements, today)
-      if (['pending', 'partial', 'overdue'].includes(p.state)) s.pending += p.pending * Number(d.exchange_rate || 1)
+      if (['pending', 'partial', 'overdue'].includes(p.state)) s.pending += p.pending * docRate(d)
     }
     for (const e of expenses) {
       if (!e.contact_id || !isRealExpense(e)) continue

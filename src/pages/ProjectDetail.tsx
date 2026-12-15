@@ -6,7 +6,7 @@ import { useWorkflowIndex } from '@/hooks/useDomain'
 import { db } from '@/lib/db'
 import { cn, fmtDate, fmtShort, money, relativeDue, daysUntil } from '@/lib/format'
 import { firstStatusOfStage, projectProgress, projectStage } from '@/lib/projects'
-import { docPayState, docTotals, expenseTotals } from '@/lib/tax'
+import { docPayState, docRate, docTotals, expenseTotals } from '@/lib/tax'
 import { attributeIncome, contractOf, contractSummary, incomeBy, placementsOf, projectMeta, sumIncome, type IncomeEntry } from '@/lib/catalog'
 import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
 import type { FileKind, FileRow, Item, Project, ProjectMeta } from '@/lib/types'
@@ -625,7 +625,7 @@ function ProjectFinance({ project, items, income, onOpenCue }: { project: Projec
     const base = docTotals(d).baseEur
     const share = shareOf(d.id)
     if (!base || !share) return s
-    return s + docPayState(d, movements, today).paid * Number(d.exchange_rate || 1) * (share / base)
+    return s + docPayState(d, movements, today).paid * docRate(d) * (share / base)
   }, 0)
   const pexp = expenses.filter((e) => e.project_id === projectId && !e.recurrence)
   const spent = pexp.reduce((s, e) => s + expenseTotals(e).baseEur, 0)

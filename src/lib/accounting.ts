@@ -4,6 +4,7 @@ import { round2 } from './format'
 import {
   ASSET_TYPES,
   amortizationIn,
+  docRate,
   docTotals,
   expenseTotals,
   isIncomeDoc,
@@ -137,7 +138,7 @@ export function journal(ctx: FinanceCtx, range: [string, string]): JEntry[] {
     if (m.invoice_id) {
       const d = docs.get(m.invoice_id)
       if (!d) continue
-      const applied = round2(Number(m.doc_amount ?? m.amount) * Number(d.exchange_rate || 1))
+      const applied = round2(Number(m.doc_amount ?? m.amount) * docRate(d))
       const diff = round2(m.amount - applied)
       entries.push({
         id: `pay-${m.id}`,

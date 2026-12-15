@@ -15,7 +15,7 @@ import { fmtDate, fmtShort, money, num, round2, todayISO } from '@/lib/format'
 import { PAY_STATE } from '@/lib/labels'
 import { reserveYear } from '@/lib/reserve'
 import { ROYALTY_CATS } from '@/lib/catalog'
-import { docPayState, docReserve, docTotals, type DocTotals, type PayState } from '@/lib/tax'
+import { docPayState, docRate, docReserve, docTotals, type DocTotals, type PayState } from '@/lib/tax'
 import type { Contact, SalesDoc } from '@/lib/types'
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageHeader, PageSkeleton, SearchInput, Select, Stat, type Tone } from '@/components/ui'
 import { useConfirm } from '@/components/ui/overlay'
@@ -113,7 +113,7 @@ export default function Income() {
     irpf: sum((x) => x.t.irpfEur),
     reserve: sum((x) => x.reserve),
     total: sum((x) => x.t.totalEur),
-    pending: sum((x) => (['pending', 'partial', 'overdue'].includes(x.pay.state) ? x.pay.pending * Number(x.d.exchange_rate || 1) : 0)),
+    pending: sum((x) => (['pending', 'partial', 'overdue'].includes(x.pay.state) ? x.pay.pending * docRate(x.d) : 0)),
   }
 
   const columns: Column<Row>[] = [
@@ -177,7 +177,7 @@ export default function Income() {
     { id: 'vencimiento', label: 'Vencimiento', defaultVisible: false, className: 'whitespace-nowrap text-muted', cell: ({ d }) => (d.due_date ? fmtDate(d.due_date, 'd MMM') : '—') },
     { id: 'cuenta', label: 'Cuenta de cobro', defaultVisible: false, className: 'text-muted', cell: ({ d }) => d.meta?.account ?? '—' },
     { id: 'proyecto', label: 'Proyecto', defaultVisible: false, className: 'text-muted', cell: ({ d }) => <span className="block max-w-40 truncate">{d.project_id ? (projectName.get(d.project_id) ?? '—') : '—'}</span> },
-    { id: 'base', label: 'Base', num: true, cell: ({ d, t }) => <MoneyCell value={t.base} eur={t.baseEur} currency={d.currency} rate={Number(d.exchange_rate)} source={d.meta?.fx_source} />, footer: money(totals.base) },
+    { id: 'base', label: 'Base', num: true, cell: ({ d, t }) => <MoneyCell value={t.base} eur={t.baseEur} currency={d.currency} rate={t.rate} source={d.meta?.fx_source} />, footer: money(totals.base) },
     { id: 'iva', label: 'IVA', num: true, defaultVisible: false, className: 'text-muted', cell: ({ t }) => (t.vat ? money(t.vatEur) : '—'), footer: money(totals.vat) },
     {
       id: 'retencion',
@@ -212,7 +212,7 @@ export default function Income() {
         </span>
       ),
     },
-    { id: 'total', label: 'Total', num: true, className: 'font-medium', cell: ({ d, t }) => <MoneyCell value={t.total} eur={t.totalEur} currency={d.currency} rate={Number(d.exchange_rate)} source={d.meta?.fx_source} />, footer: money(totals.total) },
+    { id: 'total', label: 'Total', num: true, className: 'font-medium', cell: ({ d, t }) => <MoneyCell value={t.total} eur={t.totalEur} currency={d.currency} rate={t.rate} source={d.meta?.fx_source} />, footer: money(totals.total) },
     {
       id: 'cambio',
       label: 'Tipo de cambio',
@@ -224,7 +224,7 @@ export default function Income() {
         ) : (
           <span className="inline-flex flex-col leading-tight">
             <span className="amount">
-              1 {d.currency} = {num(Number(d.exchange_rate), 4)} €
+              1 {d.currency} = {num(docRate(d), 4)} €
             </span>
             {d.meta?.fx_source && <span className="text-[11px] text-faint">{d.meta.fx_source}</span>}
           </span>
@@ -282,7 +282,7 @@ export default function Income() {
       x.t.irpf,
       x.t.total,
       x.d.currency,
-      Number(x.d.exchange_rate),
+      x.t.rate,
       x.d.meta?.fx_source ?? '',
       x.t.baseEur,
       x.t.totalEur,
@@ -320,7 +320,7 @@ export default function Income() {
       for (const id of ids) await db.remove('sales_docs', id)
     }, `${n} documento${n === 1 ? '' : 's'} eliminado${n === 1 ? '' : 's'}`)
   }
-  const item = (x: Row): BulkItem => ({ id: x.d.id, date: x.d.issue_date, pending: x.pay.pending, currency: x.d.currency, rate: Number(x.d.exchange_rate || 1), concept: x.d.code ?? x.d.lines[0]?.concept ?? '', meta: x.d.meta as Record<string, unknown> })
+  const item = (x: Row): BulkItem => ({ id: x.d.id, date: x.d.issue_date, pending: x.pay.pending, currency: x.d.currency, rate: x.t.rate, concept: x.d.code ?? x.d.lines[0]?.concept ?? '', meta: x.d.meta as Record<string, unknown> })
   async function downloadPdfs(rows: Row[]) {
     if (!rows.length) return
     setPdfBusy(true)

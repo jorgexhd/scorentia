@@ -8,7 +8,7 @@ import { useFinance, useWorkflowIndex } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
 import { capFirst, cn, daysUntil, fmtDate, fmtShort, money, num, relativeDue, round2, todayISO } from '@/lib/format'
 import { itemStage, projectProgress, projectStage, projectWorkflow } from '@/lib/projects'
-import { currentQuarter, docPayState, isIncomeDoc, model130, model303, monthlySeries, nextDeadline, noWithholdingReserve, periodSummary, quarterRange, withholdingModel, type Quarter } from '@/lib/tax'
+import { currentQuarter, docPayState, docRate, isIncomeDoc, model130, model303, monthlySeries, nextDeadline, noWithholdingReserve, periodSummary, quarterRange, withholdingModel, type Quarter } from '@/lib/tax'
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, IconTile, PageSkeleton, Progress, toneOf, type Tone } from '@/components/ui'
 import { ColumnChart } from '@/components/charts/ColumnChart'
 
@@ -56,7 +56,7 @@ export default function Dashboard() {
       .map((doc) => ({ doc, pay: docPayState(doc, ctx.movements, today), c: ctx.contacts.find((c) => c.id === doc.contact_id) }))
       .filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state))
       .sort((a, b) => (a.doc.due_date ?? a.doc.issue_date).localeCompare(b.doc.due_date ?? b.doc.issue_date))
-    const receivableTotal = receivables.reduce((s, x) => s + x.pay.pending * Number(x.doc.exchange_rate || 1), 0)
+    const receivableTotal = receivables.reduce((s, x) => s + x.pay.pending * docRate(x.doc), 0)
 
     return { sum, prev, series, dl, tq, m303, m130, ret, taxDue, reserve, balance: round2(balance), receivables, receivableTotal }
   }, [ctx, year, today, accounts])

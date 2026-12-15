@@ -1,6 +1,6 @@
 // Catálogo: contratos, placements, ingresos por canción/álbum y enlaces de escucha.
 import { round2 } from './format'
-import { isIncomeDoc, lineBase } from './tax'
+import { docRate, isIncomeDoc, lineBase } from './tax'
 import type { ContactMeta, ContractInfo, Item, ItemMeta, ListenLink, Placement, PlacementMedium, Project, ProjectMeta, SalesDoc } from './types'
 
 /** Categorías de ingreso que son royalties o derechos (el resto: trabajos y licencias). */
@@ -97,7 +97,7 @@ export function attributeIncome(docs: SalesDoc[], items: Pick<Item, 'id' | 'proj
   const out: IncomeEntry[] = []
   for (const d of docs) {
     if (!isIncomeDoc(d)) continue
-    const rate = Number(d.exchange_rate || 1)
+    const rate = docRate(d)
     const royalty = ROYALTY_CATS.has(d.category ?? '')
     for (const l of d.lines ?? []) {
       const amount = round2(lineBase(l) * rate)

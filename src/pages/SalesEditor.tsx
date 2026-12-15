@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { AlertTriangle, Ban, Check, ChevronLeft, Copy, Download, FileMinus, FileText, Globe2, GripVertical, MoreHorizontal, Music2, Paperclip, Plus, RefreshCw, Send, Sparkles, Trash2, Undo2, Wallet, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, ChevronLeft, Copy, Download, FileMinus, FileText, Globe2, GripVertical, Mail, MoreHorizontal, Music2, Paperclip, Plus, RefreshCw, Send, Sparkles, Trash2, Undo2, Wallet, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useSettings } from '@/hooks/useSettings'
@@ -10,15 +10,18 @@ import { fmtDate, fmtShort, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
 import { accountOptions, DOC_TYPE, PAY_STATE, QUOTE_STATE, ROYALTY_TYPES } from '@/lib/labels'
 import { applyContactTaxes, assignNumber, blankDoc, duplicateCode, duplicateDoc, LEGAL_MENTIONS, newLine, suggestCode } from '@/lib/sales'
-import { docPayState, docReserve, docTotals, lineBase } from '@/lib/tax'
+import { docPayState, docReserve, docTotals, lineBase, manualEur, type DocTotals } from '@/lib/tax'
 import { projectWorkflow } from '@/lib/projects'
 import type { DocLine, DocType, FileRow, SalesDoc, TaxRegime } from '@/lib/types'
-import { AmountInput, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Input, Money, PageSkeleton, Select, Textarea } from '@/components/ui'
+import { AmountInput, Badge, Button, Card, CardHeader, Checkbox, EmptyState, Input, Money, PageSkeleton, Segmented, Select, Textarea } from '@/components/ui'
 import { Menu, useConfirm } from '@/components/ui/overlay'
 import { ContactSelect, ProjectSelect } from '@/components/ContactForm'
 import { PaymentModal } from '@/components/finance/PaymentModal'
 import { downloadBlob } from '@/lib/csv'
 import { DropZone, FileLine, FilePreview, useFileActions } from '@/components/files'
+import { useCompose } from '@/components/mail/Compose'
+import { parseAddressList } from '@/lib/gmail/mime'
+import { takeFiles } from '@/lib/gmail/handoff'
 
 const VAT_OPTS = [21, 10, 4, 0].map((v) => ({ value: String(v), label: `${v} %` }))
 const IRPF_OPTS = [0, 7, 15, 19].map((v) => ({ value: String(v), label: `${v} %` }))
@@ -39,6 +42,7 @@ export default function SalesEditor() {
   const m = useMutations('sales_docs')
   const mm = useMutations('movements')
   const confirm = useConfirm()
+  const compose = useCompose()
   const isNew = id === 'nuevo'
   const [doc, setDoc] = useState<SalesDoc | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -49,16 +53,21 @@ export default function SalesEditor() {
   const [preview, setPreview] = useState<FileRow | null>(null)
   const loadedFor = useRef<string | null>(null)
   const autoCode = useRef<string | null>(null)
+  /** Documento nuevo recién guardado: no hay que volver a montarlo en blanco mientras cambia la URL. */
+  const justCreated = useRef<string | null>(null)
 
   // Carga / construcción inicial del documento
   useEffect(() => {
     if (loading) return
+    if (!isNew) justCreated.current = null
+    else if (justCreated.current) return
     const key = `${id}?${params.toString()}`
     if (loadedFor.current === key) return
     if (!isNew) {
       const found = docs.find((d) => d.id === id)
       if (found) {
         setDoc(structuredClone(found))
+        setDirty(false)
         loadedFor.current = key
       }
       return
@@ -88,6 +97,13 @@ export default function SalesEditor() {
         else d.lines = [newLine(base.vat, base.irpf, { concept: project.name })]
       }
     }
+    // Adjunto traído desde el correo («Crear ingreso con este archivo»)
+    const fromMail = params.get('correo') ? takeFiles() : null
+    if (fromMail) {
+      setPendingFiles(fromMail.files)
+      if (fromMail.date) d.issue_date = fromMail.date
+      if (fromMail.concept && !d.lines[0]?.concept) d.lines = [{ ...d.lines[0], concept: fromMail.concept }, ...d.lines.slice(1)]
+    }
     setDoc(d)
     setDirty(true)
     loadedFor.current = key
@@ -95,7 +111,7 @@ export default function SalesEditor() {
 
   // Tipo de cambio automático
   useEffect(() => {
-    if (!doc || doc.currency === 'EUR' || doc.exchange_rate !== 1) return
+    if (!doc || doc.currency === 'EUR' || doc.exchange_rate !== 1 || fxModeOf(doc) === 'manual') return
     eurRate(doc.currency, doc.issue_date)
       .then((r) => setDoc((d) => (d ? { ...d, exchange_rate: round2(r * 10000) / 10000 } : d)))
       .catch(() => toast.message('Introduce el tipo de cambio manualmente', { description: 'No se ha podido consultar el BCE.' }))
@@ -155,6 +171,8 @@ export default function SalesEditor() {
 
   async function save(patch: Partial<SalesDoc> = {}, quiet = false) {
     const next = { ...doc!, ...patch, code: (patch.code ?? doc!.code)?.trim() || null }
+    // Con el cambio manual, el tipo guardado es el que sale de los euros cobrados.
+    if (manualEur(next) !== null) next.exchange_rate = Math.round(docTotals(next).rate * 1e6) / 1e6
     if (!next.lines.some((l) => l.concept.trim() || l.price)) {
       toast.error('Añade al menos una línea con concepto o importe')
       return null
@@ -175,12 +193,26 @@ export default function SalesEditor() {
       if (!quiet) toast.success('Guardado')
       if (!persisted) {
         loadedFor.current = `${next.id}?`
+        justCreated.current = next.id
         nav(`/ventas/${next.id}`, { replace: true })
       }
       return saved
     } finally {
       setSaving(false)
     }
+  }
+
+  /** Al registrar un cobro en divisa: la factura pasa a contar lo que te llegó en euros. */
+  async function applyPaidRate(eurPerUnit: number, account: string | null) {
+    const d = doc!
+    const net = round2(docTotals(d).total - Number(d.foreign_withholding || 0))
+    const prev = d.meta?.fx_source
+    const source = account ?? (prev && !OFFICIAL_SOURCES.includes(prev) ? prev : d.meta?.account) ?? undefined
+    const meta = { ...(d.meta ?? {}), fx_mode: 'manual' as const, fx_eur: round2(net * eurPerUnit), fx_source: source }
+    const exchange_rate = Math.round(docTotals({ ...d, meta }).rate * 1e6) / 1e6
+    await m.update(d.id, { meta, exchange_rate })
+    setDoc((x) => (x ? { ...x, meta, exchange_rate } : x))
+    toast.success('Cambio de la factura actualizado', { description: `${money(meta.fx_eur)} en euros` })
   }
 
   async function issue() {
@@ -204,6 +236,35 @@ export default function SalesEditor() {
     } finally {
       setPdfBusy(false)
     }
+  }
+
+  /** Abre un correo para el cliente con el PDF ya adjunto. */
+  function emailDoc() {
+    const d = doc!
+    const en = d.language === 'en'
+    const kind = MAIL_KIND[d.doc_type]?.[en ? 'en' : 'es'] ?? (en ? 'invoice' : 'factura')
+    const me = settings.profile.name || settings.profile.legal_name || ''
+    const greet = contact?.contact_person?.trim().split(/\s+/)[0]
+    const amount = new Intl.NumberFormat(en ? 'en-US' : 'es-ES', { style: 'currency', currency: d.currency || 'EUR' }).format(docTotals(d).total)
+    const body = en
+      ? `Hi${greet ? ` ${greet}` : ''},\n\nPlease find attached ${kind} ${d.code ?? ''} for ${amount}.\n\nBest regards,\n${me}`
+      : `Hola${greet ? ` ${greet}` : ''}:\n\nTe adjunto la ${kind} ${d.code ?? ''} por ${amount}.\n\nUn saludo,\n${me}`
+    compose({
+      title: en ? `Enviar ${MAIL_KIND[d.doc_type]?.es ?? 'factura'} (en inglés)` : `Enviar ${kind}`,
+      to: parseAddressList(contact?.email),
+      subject: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${d.code ?? ''}${me ? ` · ${me}` : ''}`.replace(/\s+/g, ' ').trim(),
+      body,
+      loadAttachments: async () => {
+        const { renderInvoicePdf, loadLogo, pdfName } = await import('@/components/finance/InvoicePdf')
+        const blob = await renderInvoicePdf({ doc: d, contact, settings, logo: await loadLogo(settings), rectifiesCode: rectified?.code })
+        return [{ filename: pdfName(d, contact), mimeType: 'application/pdf', data: new Uint8Array(await blob.arrayBuffer()) }]
+      },
+      onSent: () => {
+        const meta = { ...(d.meta ?? {}), emailed_at: todayISO() }
+        m.update(d.id, { meta })
+        setDoc((x) => (x ? { ...x, meta } : x))
+      },
+    })
   }
 
   async function remove() {
@@ -241,6 +302,7 @@ export default function SalesEditor() {
             </h1>
             {stateInfo && <Badge tone={stateInfo.tone}>{stateInfo.label}</Badge>}
             {dirty && <span className="text-[12px] text-faint">Cambios sin guardar</span>}
+            {!dirty && doc.meta?.emailed_at && <span className="text-[12px] text-faint">Enviada por correo el {fmtShort(doc.meta.emailed_at)}</span>}
           </div>
           {rectified && (
             <p className="mt-1 text-muted text-[13px]">
@@ -255,6 +317,11 @@ export default function SalesEditor() {
           {persisted && (
             <Button icon={<Download className="size-4" />} onClick={downloadPdf} loading={pdfBusy}>
               PDF
+            </Button>
+          )}
+          {persisted && !isDraft && doc.doc_type !== 'royalty' && doc.status !== 'cancelled' && (
+            <Button icon={<Mail className="size-4" />} onClick={emailDoc} title={doc.meta?.emailed_at ? `Enviada por correo el ${fmtShort(doc.meta.emailed_at)}` : 'Enviar por correo con el PDF adjunto'}>
+              Enviar
             </Button>
           )}
           {!isDraft && !isQuote && doc.status !== 'cancelled' && pay.state !== 'paid' && persisted && (
@@ -532,23 +599,7 @@ export default function SalesEditor() {
                 ]}
               />
             </div>
-            {doc.currency !== 'EUR' && (
-              <div className="flex items-end gap-2">
-                <Input label={`1 ${doc.currency} = … EUR`} type="number" step="0.0001" value={doc.exchange_rate} onChange={(e) => set({ exchange_rate: Number(e.target.value) || 1 })} className="tabular" wrapClass="flex-1" hint="Tipo de referencia del BCE del día de emisión" />
-                <Button
-                  size="icon"
-                  aria-label="Actualizar tipo de cambio"
-                  className="mb-[22px]"
-                  onClick={() =>
-                    eurRate(doc.currency, doc.issue_date)
-                      .then((r) => set({ exchange_rate: round2(r * 10000) / 10000 }))
-                      .catch(() => toast.error('No se ha podido consultar el BCE'))
-                  }
-                >
-                  <RefreshCw className="size-4" />
-                </Button>
-              </div>
-            )}
+            {doc.currency !== 'EUR' && <FxBlock doc={doc} totals={totals} set={set} accounts={settings.accounts} />}
             {doc.tax_regime === 'export' && !isQuote && (
               <div className="space-y-2 rounded-md border border-border-soft p-3">
                 <div className="flex items-center gap-2 text-[12px] font-semibold">
@@ -594,7 +645,17 @@ export default function SalesEditor() {
         </div>
       </div>
 
-      <PaymentModal open={payOpen} onOpenChange={setPayOpen} direction="in" docId={doc.id} pending={pay.pending} currency={doc.currency} rate={doc.exchange_rate} concept={`Cobro ${doc.code ?? ''} ${contact?.name ?? ''}`.trim()} />
+      <PaymentModal
+        open={payOpen}
+        onOpenChange={setPayOpen}
+        direction="in"
+        docId={doc.id}
+        pending={pay.pending}
+        currency={doc.currency}
+        rate={totals.rate}
+        concept={`Cobro ${doc.code ?? ''} ${contact?.name ?? ''}`.trim()}
+        applyRate={{ label: 'Usar este cambio en la factura', defaultOn: pay.paid === 0 || fxModeOf(doc) === 'manual', apply: applyPaidRate }}
+      />
       <FilePreview file={preview} onClose={() => setPreview(null)} />
     </div>
   )
@@ -638,6 +699,124 @@ function LineLink({ line, options, onChange }: { line: DocLine; options: { value
         className="h-8 text-[12.5px]"
         aria-label="Canción o proyecto de esta línea"
       />
+    </div>
+  )
+}
+
+const MAIL_KIND: Partial<Record<DocType, { es: string; en: string }>> = {
+  invoice: { es: 'factura', en: 'invoice' },
+  credit_note: { es: 'factura rectificativa', en: 'credit note' },
+  quote: { es: 'presupuesto', en: 'quote' },
+  proforma: { es: 'factura proforma', en: 'proforma invoice' },
+}
+
+const OFFICIAL_SOURCES = ['Banco de España', 'BCE']
+const FX_EXTRA_SOURCES = ['Libro de la gestoría', 'Otro']
+
+/** Modo del cambio: los documentos antiguos con origen PayPal, Wise… cuentan como manuales. */
+function fxModeOf(doc: SalesDoc): 'official' | 'manual' {
+  if (doc.meta?.fx_mode) return doc.meta.fx_mode
+  const src = doc.meta?.fx_source
+  return src && !OFFICIAL_SOURCES.includes(src) ? 'manual' : 'official'
+}
+
+/** Conversión a euros: tipo oficial del BCE o lo que cobraste de verdad (PayPal, Wise, banco…). */
+function FxBlock({ doc, totals, set, accounts }: { doc: SalesDoc; totals: DocTotals; set: (p: Partial<SalesDoc>) => void; accounts: string[] }) {
+  const mode = fxModeOf(doc)
+  const net = round2(totals.total - Number(doc.foreign_withholding || 0))
+  const eur = doc.meta?.fx_eur ?? round2(net * Number(doc.exchange_rate || 1))
+  const [official, setOfficial] = useState<number | null>(null)
+  useEffect(() => {
+    if (mode !== 'manual') return
+    let alive = true
+    eurRate(doc.currency, doc.issue_date)
+      .then((r) => alive && setOfficial(r))
+      .catch(() => alive && setOfficial(null))
+    return () => {
+      alive = false
+    }
+  }, [mode, doc.currency, doc.issue_date])
+  const meta = doc.meta ?? {}
+  const account = meta.account
+  const sources = [...new Set([...accounts, ...FX_EXTRA_SOURCES, ...(meta.fx_source && !OFFICIAL_SOURCES.includes(meta.fx_source) ? [meta.fx_source] : [])])]
+
+  function toManual() {
+    const src = meta.fx_source && !OFFICIAL_SOURCES.includes(meta.fx_source) ? meta.fx_source : account && accounts.includes(account) ? account : 'PayPal'
+    set({ meta: { ...meta, fx_mode: 'manual', fx_eur: round2(net * Number(doc.exchange_rate || 1)), fx_source: src } })
+  }
+  function toOfficial() {
+    set({ meta: { ...meta, fx_mode: 'official', fx_eur: undefined, fx_source: 'Banco de España' } })
+    eurRate(doc.currency, doc.issue_date)
+      .then((r) => set({ exchange_rate: round2(r * 10000) / 10000, meta: { ...meta, fx_mode: 'official', fx_eur: undefined, fx_source: 'Banco de España' } }))
+      .catch(() => toast.message('Escribe el tipo de cambio a mano', { description: 'No se ha podido consultar el BCE.' }))
+  }
+
+  const diff = official ? round2(eur - net * official) : null
+  return (
+    <div className="space-y-3 rounded-md border border-border-soft p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[12px] font-semibold">Conversión a euros</span>
+        <Segmented
+          size="sm"
+          value={mode}
+          onChange={(v) => (v === 'manual' ? toManual() : toOfficial())}
+          options={[
+            { value: 'official', label: 'Oficial (BCE)' },
+            { value: 'manual', label: 'Manual' },
+          ]}
+        />
+      </div>
+      {mode === 'official' ? (
+        <>
+          <div className="flex items-end gap-2">
+            <Input label={`1 ${doc.currency} = … EUR`} type="number" step="0.0001" value={doc.exchange_rate} onChange={(e) => set({ exchange_rate: Number(e.target.value) || 1 })} className="tabular" wrapClass="flex-1" hint="Tipo de referencia del BCE (lo publica el Banco de España) del día de emisión" />
+            <Button
+              size="icon"
+              aria-label="Actualizar tipo de cambio"
+              className="mb-[22px]"
+              onClick={() =>
+                eurRate(doc.currency, doc.issue_date)
+                  .then((r) => set({ exchange_rate: round2(r * 10000) / 10000 }))
+                  .catch(() => toast.error('No se ha podido consultar el BCE'))
+              }
+            >
+              <RefreshCw className="size-4" />
+            </Button>
+          </div>
+          <p className="text-[12px] text-faint">
+            Equivale a <span className="amount text-text">{money(totals.totalEur)}</span>
+            {account && /paypal|wise|revolut/i.test(account) && <> · Si {account} te aplicó su propio cambio, pasa a «Manual» y escribe lo que te llegó.</>}
+          </p>
+        </>
+      ) : (
+        <>
+          <AmountInput
+            label="Cobrado en euros"
+            value={eur}
+            onChange={(n) => set({ meta: { ...meta, fx_mode: 'manual', fx_eur: n } })}
+            currency="EUR"
+            hint={`Lo que te llegó por los ${money(net, doc.currency)} de la factura, con el cambio que te aplicaron`}
+          />
+          <Select label="Cambio aplicado por" value={meta.fx_source ?? ''} onChange={(e) => set({ meta: { ...meta, fx_source: e.target.value || undefined } })} options={sources.map((x) => ({ value: x, label: x }))} placeholder="Sin indicar" />
+          <div className="space-y-0.5 text-[12px] text-faint">
+            <p>
+              Tipo resultante: <span className="amount text-text">1 {doc.currency} = {totals.rate.toLocaleString('es-ES', { maximumFractionDigits: 4, minimumFractionDigits: 4 })} €</span>
+            </p>
+            {official !== null && diff !== null && (
+              <p>
+                Con el tipo oficial ({official.toLocaleString('es-ES', { maximumFractionDigits: 4, minimumFractionDigits: 4 })}) serían {money(round2(net * official))}
+                {Math.abs(diff) >= 0.01 && (
+                  <>
+                    {' '}
+                    · <span className={diff < 0 ? 'text-danger' : 'text-success'}>{diff > 0 ? '+' : ''}{money(diff)}</span>
+                  </>
+                )}
+              </p>
+            )}
+            <p>En ingresos, impuestos e informes cuenta esta cifra. El PDF sigue en {doc.currency}.</p>
+          </div>
+        </>
+      )}
     </div>
   )
 }

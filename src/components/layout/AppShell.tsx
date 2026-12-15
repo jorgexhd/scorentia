@@ -17,6 +17,7 @@ import {
   Landmark,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu as MenuIcon,
   Monitor,
   Moon,
@@ -30,6 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { useGmailReady, useInboxUnread } from '@/hooks/useGmail'
 import { useDataUpgrades, useSchemaOutdated } from '@/hooks/useUpgrades'
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
 import { cn } from '@/lib/format'
@@ -45,6 +47,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: ReactNode;
       { to: '/', label: 'Dashboard', icon: <LayoutDashboard />, end: true },
       { to: '/proyectos', label: 'Proyectos', icon: <FolderKanban /> },
       { to: '/calendario', label: 'Calendario', icon: <Calendar /> },
+      { to: '/correo', label: 'Correo', icon: <Mail /> },
     ],
   },
   {
@@ -75,7 +78,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: ReactNode;
   },
 ]
 
-function NavItem({ to, label, icon, end, onClick }: { to: string; label: string; icon: ReactNode; end?: boolean; onClick?: () => void }) {
+function NavItem({ to, label, icon, end, onClick, badge }: { to: string; label: string; icon: ReactNode; end?: boolean; onClick?: () => void; badge?: number }) {
   return (
     <NavLink
       to={to}
@@ -92,7 +95,8 @@ function NavItem({ to, label, icon, end, onClick }: { to: string; label: string;
         <>
           {isActive && <span className="absolute -left-3 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" />}
           <span className={cn(isActive ? 'text-accent' : 'text-faint group-hover:text-muted')}>{icon}</span>
-          {label}
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {!!badge && <span className="rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-[18px] text-white tabular" aria-label={`${badge} sin leer`}>{badge > 99 ? '99+' : badge}</span>}
         </>
       )}
     </NavLink>
@@ -108,6 +112,8 @@ const THEME_OPTS: { value: ThemePref; label: string; icon: ReactNode }[] = [
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { pref, setPref } = useTheme()
   const { mode, email, signOut } = useAuth()
+  const gmail = useGmailReady()
+  const unread = useInboxUnread(gmail.ready)
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center px-4 shrink-0">
@@ -121,7 +127,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <div className="eyebrow px-2.5 mb-1.5">{g.group}</div>
             <div className="space-y-0.5">
               {g.items.map((it) => (
-                <NavItem key={it.to} {...it} onClick={onNavigate} />
+                <NavItem key={it.to} {...it} onClick={onNavigate} badge={it.to === '/correo' ? unread.data : undefined} />
               ))}
             </div>
           </div>

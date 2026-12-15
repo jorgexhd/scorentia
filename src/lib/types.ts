@@ -389,12 +389,18 @@ export interface DocMeta {
   account?: string
   /** De dónde sale el tipo de cambio (Banco de España, PayPal, Wise…). */
   fx_source?: string
+  /** 'manual': manda lo que cobraste en euros (fx_eur), no el tipo oficial del BCE. */
+  fx_mode?: 'official' | 'manual'
+  /** Euros que te llegaron por la factura (total menos la retención en origen). */
+  fx_eur?: number
   /** Oculto en las listas; sigue contando en impuestos. */
   archived?: boolean
   /** Mostrar tu IBAN en el PDF (por defecto: solo clientes nacionales). */
   show_iban?: boolean
   /** Apunte interno: se ve en la app, nunca en el PDF. */
   internal_note?: string
+  /** Última vez que se envió por correo desde la app (AAAA-MM-DD). */
+  emailed_at?: string
 }
 
 export interface SalesDoc extends BaseRow {

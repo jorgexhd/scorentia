@@ -48,7 +48,7 @@ export function blankExpense(vat: number): Expense {
   }
 }
 
-export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; onClose: () => void }) {
+export function ExpenseDrawer({ expense, onClose, initialFiles }: { expense: Expense | null; onClose: () => void; /** Adjuntos que llegan con un gasto nuevo (p. ej. desde el correo). */ initialFiles?: File[] }) {
   const { rows: expenses } = useRows('expenses')
   const { rows: movements } = useRows('movements')
   const { rows: files } = useRows('files')
@@ -71,7 +71,7 @@ export function ExpenseDrawer({ expense, onClose }: { expense: Expense | null; o
 
   useEffect(() => {
     setE(expense ? structuredClone(expense) : null)
-    setPending([])
+    setPending(initialFiles ?? [])
     setMarkPaid(true)
     setAccount(accounts.find((a) => !a.archived)?.id ?? '')
   }, [expense?.id]) // eslint-disable-line react-hooks/exhaustive-deps

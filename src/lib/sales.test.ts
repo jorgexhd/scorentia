@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './defaults'
 import { assignNumber, duplicateCode, initialsFor, suggestCode } from './sales'
+import { docRate, docTotals, manualEur } from './tax'
 import type { SalesDoc } from './types'
 
 const doc = (p: Partial<SalesDoc>): SalesDoc =>
@@ -74,5 +75,44 @@ describe('assignNumber', () => {
     const prev = doc({ id: 'a', contact_id: 'c1', code: 'AX26T4001', issue_date: '2026-10-02' })
     const r = assignNumber(doc({ code: null, contact_id: 'c1', issue_date: '2026-11-05' }), [prev], DEFAULT_SETTINGS)
     expect(r.code).toBe('AX26T4002')
+  })
+})
+
+describe('conversión a euros', () => {
+  const usd = (meta: SalesDoc['meta'], extra: Partial<SalesDoc> = {}) =>
+    doc({ currency: 'USD', exchange_rate: 0.9, tax_regime: 'export', lines: [{ id: 'l', concept: 'Licencia', qty: 1, price: 1000, discount: 0, vat: 0, irpf: 0 }], meta, ...extra })
+
+  it('usa el tipo oficial si no hay importe manual', () => {
+    const t = docTotals(usd({}))
+    expect(t.totalEur).toBe(900)
+    expect(t.rate).toBe(0.9)
+  })
+
+  it('con el modo manual cuenta los euros cobrados (PayPal)', () => {
+    const d = usd({ fx_mode: 'manual', fx_eur: 873.41, fx_source: 'PayPal' })
+    const t = docTotals(d)
+    expect(t.totalEur).toBe(873.41)
+    expect(t.baseEur).toBe(873.41)
+    expect(docRate(d)).toBeCloseTo(0.87341, 6)
+  })
+
+  it('reparte la retención en origen con el mismo cambio', () => {
+    const d = usd({ fx_mode: 'manual', fx_eur: 765 }, { foreign_withholding: 150 })
+    const t = docTotals(d)
+    expect(t.rate).toBeCloseTo(0.9, 6)
+    expect(t.totalEur).toBe(900)
+    expect(t.withholdingEur).toBe(135)
+  })
+
+  it('ignora el importe manual en euros o en modo oficial', () => {
+    expect(manualEur({ currency: 'EUR', meta: { fx_mode: 'manual', fx_eur: 5 } })).toBeNull()
+    expect(docTotals(usd({ fx_mode: 'official', fx_eur: 500 })).totalEur).toBe(900)
+  })
+
+  it('abonos: el cambio sale positivo aunque el importe sea negativo', () => {
+    const d = doc({ currency: 'USD', exchange_rate: 0.9, doc_type: 'credit_note', lines: [{ id: 'l', concept: 'Abono', qty: -1, price: 200, discount: 0, vat: 0, irpf: 0 }], meta: { fx_mode: 'manual', fx_eur: -170 } })
+    const t = docTotals(d)
+    expect(t.rate).toBeCloseTo(0.85, 6)
+    expect(t.totalEur).toBe(-170)
   })
 })

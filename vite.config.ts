@@ -24,11 +24,14 @@ function apiDev(): Plugin {
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify(body))
             },
-            setHeader(n: string, v: string) {
+            setHeader(n: string, v: string | string[]) {
               res.setHeader(n, v)
             },
+            end(chunk?: string) {
+              res.end(chunk)
+            },
           }
-          await mod.default({ method: req.method, headers: req.headers, body: raw ? JSON.parse(raw) : undefined }, vres)
+          await mod.default({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : undefined }, vres)
         } catch (e) {
           res.statusCode = 500
           res.setHeader('Content-Type', 'application/json')

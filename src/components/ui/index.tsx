@@ -197,7 +197,7 @@ export function AmountInput({
       <input
         id={auto}
         inputMode="decimal"
-        className={cn('field-input text-right tabular pr-3', currency && 'pr-10', className)}
+        className={cn('field-input text-right tabular pr-3', currency && (currency === 'EUR' ? 'pr-10' : 'pr-14'), className)}
         value={text}
         placeholder={placeholder ?? num(0, decimals)}
         onFocus={(e) => {

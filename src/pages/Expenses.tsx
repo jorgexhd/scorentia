@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -33,6 +33,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { takeFiles } from '@/lib/gmail/handoff'
 import { useRows } from '@/hooks/useData'
 import { useSettings } from '@/hooks/useSettings'
 import { PeriodPicker, usePeriod } from '@/hooks/usePeriod'
@@ -115,10 +116,16 @@ export default function Expenses() {
   const newProject = params.get('proyecto')
   const newSupplier = params.get('proveedor')
   const viewId = params.get('ver')
+  const mailFiles = useRef<File[]>([])
   const fresh = useMemo(() => {
     if (!isNew) return null
     const e = blankExpense(settings.taxes.vat_default)
     e.project_id = newProject
+    // Adjunto traído desde el correo («Crear gasto con este archivo»)
+    const fromMail = params.get('correo') ? takeFiles() : null
+    mailFiles.current = fromMail?.files ?? []
+    if (fromMail?.concept) e.concept = fromMail.concept
+    if (fromMail?.date) e.date = fromMail.date
     const sup = newSupplier ? contactById.get(newSupplier) : undefined
     if (sup) {
       const zone = countryZone(sup.country)
@@ -523,7 +530,7 @@ export default function Expenses() {
       )}
       <BulkPayModal open={payOpen} onOpenChange={setPayOpen} direction="out" items={pendingPicked.map(item)} accounts={settings.accounts} run={bulk} />
       <BulkEditModal open={editOpen} onOpenChange={setEditOpen} table="expenses" items={picked.map(item)} categories={settings.expense_categories} accounts={settings.accounts} run={bulk} />
-      <ExpenseDrawer expense={open} onClose={close} />
+      <ExpenseDrawer expense={open} onClose={close} initialFiles={fresh ? mailFiles.current : undefined} />
     </div>
   )
 }

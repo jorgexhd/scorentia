@@ -8,7 +8,7 @@ import { useFinance } from '@/hooks/useDomain'
 import { uid } from '@/lib/db'
 import { cn, fmtShort, money, round2, todayISO } from '@/lib/format'
 import { ACCOUNT_KINDS } from '@/lib/labels'
-import { docPayState, expensePayState, isIncomeDoc, isRealExpense, model130, model303, currentQuarter, withholdingModel } from '@/lib/tax'
+import { docPayState, docRate, expensePayState, isIncomeDoc, isRealExpense, model130, model303, currentQuarter, withholdingModel } from '@/lib/tax'
 import type { Account, Movement } from '@/lib/types'
 import { AmountInput, Badge, Button, Card, CardHeader, EmptyState, Input, Money, PageHeader, PageSkeleton, Segmented, Select, Stat, Table } from '@/components/ui'
 import { Menu, Modal, useConfirm } from '@/components/ui/overlay'
@@ -56,7 +56,7 @@ export default function Treasury() {
       const p = docPayState(d, ctx.movements, today)
       if (p.pending > 0.01 && !['paid', 'cancelled'].includes(p.state)) {
         const b = bucket(d.due_date)
-        if (b) b.in += p.pending * Number(d.exchange_rate || 1)
+        if (b) b.in += p.pending * docRate(d)
       }
     }
     for (const e of ctx.expenses.filter(isRealExpense)) {

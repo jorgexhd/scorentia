@@ -8,12 +8,13 @@ import { contactRegime, countryName, flag, REGIME_LABEL } from '@/lib/countries'
 import { cn, fmtShort, money, pct, todayISO } from '@/lib/format'
 import { DOC_TYPE, EXPENSE_PAY_STATE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
 import { projectProgress, projectStage, projectWorkflow } from '@/lib/projects'
-import { docPayState, docReserve, docTotals, expensePayState, expenseTotals, isIncomeDoc, isRealExpense } from '@/lib/tax'
+import { docPayState, docRate, docReserve, docTotals, expensePayState, expenseTotals, isIncomeDoc, isRealExpense } from '@/lib/tax'
 import { Badge, Button, Card, CardHeader, EmptyState, Money, PageSkeleton, Progress, Stat, Table, Tabs, toneOf } from '@/components/ui'
 import { Menu, useConfirm } from '@/components/ui/overlay'
 import { ContactFormModal } from '@/components/ContactForm'
 import { FilePreview } from '@/components/files'
 import { ForeignTaxCard } from '@/components/finance/UsForms'
+import { ContactMail } from '@/components/mail/ContactMail'
 import type { FileRow } from '@/lib/types'
 import { Avatar } from './Contacts'
 
@@ -51,8 +52,8 @@ export default function ContactDetail() {
       .sort((a, b) => b.e.date.localeCompare(a.e.date))
     const myProjects = projects.filter((p) => p.client_id === id)
     const billed = income.reduce((s, x) => s + x.t.baseEur, 0)
-    const collected = income.reduce((s, x) => s + x.pay.paid * Number(x.d.exchange_rate || 1), 0)
-    const pending = income.filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state)).reduce((s, x) => s + x.pay.pending * Number(x.d.exchange_rate || 1), 0)
+    const collected = income.reduce((s, x) => s + x.pay.paid * docRate(x.d), 0)
+    const pending = income.filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state)).reduce((s, x) => s + x.pay.pending * docRate(x.d), 0)
     const overdue = income.filter((x) => x.pay.state === 'overdue').length
     const spent = myExpenses.reduce((s, x) => s + x.t.baseEur, 0)
     const reserve = income.reduce((s, x) => s + docReserve(x.d, settings), 0)
@@ -265,6 +266,7 @@ export default function ContactDetail() {
               )}
             </Card>
             {regime === 'export' && isClient && <ForeignTaxCard c={c} income={data.income} files={contactFiles} onPreview={setPreview} />}
+            <ContactMail c={c} />
             {data.myDocs.length > 0 && (
               <Card className="overflow-hidden">
                 <CardHeader title="Últimas ventas" action={<Button variant="ghost" size="sm" onClick={() => setTab('docs')}>Ver todas</Button>} />

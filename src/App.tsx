@@ -7,6 +7,7 @@ import { useTheme } from '@/hooks/useTheme'
 import { AppShell } from '@/components/layout/AppShell'
 import { ConfirmProvider } from '@/components/ui/overlay'
 import { PageSkeleton } from '@/components/ui'
+import { ComposeProvider } from '@/components/mail/Compose'
 import { PulseMark } from '@/components/layout/Logo'
 import { db, uid } from '@/lib/db'
 import { DEFAULT_SETTINGS, defaultWorkflowSeed } from '@/lib/defaults'
@@ -31,12 +32,15 @@ const SettingsPage = lazy(() => import('@/pages/Settings'))
 const Forecast = lazy(() => import('@/pages/Forecast'))
 const Payrolls = lazy(() => import('@/pages/Payrolls'))
 const Advisor = lazy(() => import('@/pages/Advisor'))
+const MailPage = lazy(() => import('@/pages/Mail'))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
   // Un único aviso aunque fallen varias tablas a la vez (p. ej. base de datos sin actualizar).
   queryCache: new QueryCache({
-    onError: (e) =>
+    // Las consultas de Gmail muestran su propio aviso dentro de la pantalla de correo.
+    onError: (e, query) =>
+      !query.meta?.silent &&
       toast.error('No se han podido cargar los datos', {
         id: 'load-error',
         description: e instanceof Error ? e.message : String(e),
@@ -96,6 +100,7 @@ function Gate() {
   if (mode === 'supabase' && !session) return <Login />
   return (
     <Bootstrap>
+      <ComposeProvider>
       <AppShell>
         <Suspense fallback={<PageSkeleton />}>
           <Routes>
@@ -103,6 +108,7 @@ function Gate() {
             <Route path="/proyectos" element={<Projects />} />
             <Route path="/proyectos/:id" element={<ProjectDetail />} />
             <Route path="/calendario" element={<CalendarPage />} />
+            <Route path="/correo" element={<MailPage />} />
             <Route path="/facturas" element={<Income />} />
             <Route path="/presupuestos" element={<SalesList kind="quotes" />} />
             <Route path="/ventas/:id" element={<SalesEditor />} />
@@ -122,6 +128,7 @@ function Gate() {
           </Routes>
         </Suspense>
       </AppShell>
+      </ComposeProvider>
     </Bootstrap>
   )
 }

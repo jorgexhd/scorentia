@@ -7,7 +7,7 @@ import { flag } from '@/lib/countries'
 import { downloadCsv } from '@/lib/csv'
 import { fmtDate, fmtShort, money, todayISO } from '@/lib/format'
 import { DOC_TYPE, PAY_STATE, QUOTE_STATE } from '@/lib/labels'
-import { docPayState, docTotals, type PayState } from '@/lib/tax'
+import { docPayState, docRate, docTotals, type PayState } from '@/lib/tax'
 import { Badge, Button, Card, EmptyState, Money, PageHeader, PageSkeleton, SearchInput, Select, Stat, Table } from '@/components/ui'
 
 export default function SalesList({ kind }: { kind: 'invoices' | 'quotes' }) {
@@ -39,7 +39,7 @@ export default function SalesList({ kind }: { kind: 'invoices' | 'quotes' }) {
 
   const issued = list.filter((x) => !['draft', 'cancelled'].includes(x.d.status))
   const totalBase = issued.reduce((s, x) => s + x.t.baseEur, 0)
-  const pending = issued.filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state)).reduce((s, x) => s + x.pay.pending * Number(x.d.exchange_rate || 1), 0)
+  const pending = issued.filter((x) => ['pending', 'partial', 'overdue'].includes(x.pay.state)).reduce((s, x) => s + x.pay.pending * docRate(x.d), 0)
   const overdue = issued.filter((x) => x.pay.state === 'overdue')
 
   const exportCsv = () =>
@@ -80,7 +80,7 @@ export default function SalesList({ kind }: { kind: 'invoices' | 'quotes' }) {
         <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Stat label={`Facturado · ${label}`} value={money(totalBase)} hint={`${issued.length} documentos · base imponible`} />
           <Stat label="Pendiente de cobro" value={money(pending)} hint={pending ? 'Incluye cobros parciales' : 'Todo cobrado'} tone={pending ? 'warning' : 'success'} onClick={() => setState('pending')} />
-          <Stat label="Vencido" value={money(overdue.reduce((s, x) => s + x.pay.pending * Number(x.d.exchange_rate || 1), 0))} hint={`${overdue.length} facturas`} tone={overdue.length ? 'danger' : undefined} onClick={() => setState('overdue')} />
+          <Stat label="Vencido" value={money(overdue.reduce((s, x) => s + x.pay.pending * docRate(x.d), 0))} hint={`${overdue.length} facturas`} tone={overdue.length ? 'danger' : undefined} onClick={() => setState('overdue')} />
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { Building2, Database, FileText, Landmark, LogOut, Monitor, Moon, Palette, Plus, Sun, Tags, Trash2, Upload, Workflow as WorkflowIcon } from 'lucide-react'
+import { Building2, Database, FileText, Landmark, LogOut, Mail, Monitor, Moon, Palette, Plus, Sun, Tags, Trash2, Upload, Workflow as WorkflowIcon } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { useRows } from '@/hooks/useData'
@@ -19,8 +19,10 @@ import { ALL_TABLES, type Category, type RegionId, type SettingsData, type Table
 import { Button, Card, CardHeader, Checkbox, Input, Progress, Select, Textarea } from '@/components/ui'
 import { Modal, useConfirm } from '@/components/ui/overlay'
 import { WorkflowEditor } from '@/components/projects/WorkflowEditor'
+import { GmailConnectPanel, GmailSetupSteps } from '@/components/mail/GmailSetup'
+import { useGmailConnect, useGmailStatus } from '@/hooks/useGmail'
 
-type Section = 'perfil' | 'facturacion' | 'flujo' | 'categorias' | 'impuestos' | 'apariencia' | 'datos'
+type Section = 'perfil' | 'facturacion' | 'flujo' | 'categorias' | 'impuestos' | 'correo' | 'apariencia' | 'datos'
 
 const SECTIONS: { id: Section; label: string; icon: typeof Building2 }[] = [
   { id: 'perfil', label: 'Perfil fiscal', icon: Building2 },
@@ -28,6 +30,7 @@ const SECTIONS: { id: Section; label: string; icon: typeof Building2 }[] = [
   { id: 'flujo', label: 'Flujo de trabajo', icon: WorkflowIcon },
   { id: 'categorias', label: 'Categorías', icon: Tags },
   { id: 'impuestos', label: 'Impuestos', icon: Landmark },
+  { id: 'correo', label: 'Correo (Gmail)', icon: Mail },
   { id: 'apariencia', label: 'Apariencia', icon: Palette },
   { id: 'datos', label: 'Datos y cuenta', icon: Database },
 ]
@@ -63,6 +66,7 @@ export default function Settings() {
           {section === 'flujo' && <WorkflowEditor />}
           {section === 'categorias' && <CategoriesSection />}
           {section === 'impuestos' && <TaxesSection />}
+          {section === 'correo' && <MailSection />}
           {section === 'apariencia' && <AppearanceSection />}
           {section === 'datos' && <DataSection />}
         </div>
@@ -117,6 +121,46 @@ function Section({ title, subtitle, children, action }: { title: string; subtitl
 }
 
 /* ───────────── Perfil ───────────── */
+
+function MailSection() {
+  const status = useGmailStatus()
+  const { disconnect } = useGmailConnect()
+  const confirm = useConfirm()
+  const s = status.data
+  return (
+    <>
+      <Section title="Gmail" subtitle="Lee, contesta y envía facturas con el PDF adjunto desde la app">
+        {status.isLoading ? (
+          <p className="text-[13px] text-faint">Comprobando…</p>
+        ) : s?.connected ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13px]">
+              Conectado como <b className="font-semibold">{s.email ?? 'tu cuenta'}</b>
+            </p>
+            <Button
+              icon={<LogOut className="size-4" />}
+              onClick={async () => {
+                if (await confirm({ title: '¿Desconectar Gmail?', description: 'La app dejará de ver tu correo hasta que vuelvas a conectarlo. Tu correo no se toca.', confirmLabel: 'Desconectar', danger: true })) disconnect()
+              }}
+            >
+              Desconectar
+            </Button>
+          </div>
+        ) : (
+          <GmailConnectPanel status={s} compact />
+        )}
+      </Section>
+      {s?.configured && (
+        <Section title="Cómo se configuró" subtitle="Por si tienes que repetirlo en otra cuenta de Google o en otro dominio">
+          <GmailSetupSteps />
+          <p className="mt-4 text-[12px] leading-relaxed text-faint">
+            Si Google te pide reconectar cada semana es porque la app sigue «en prueba». Para evitarlo, en Google Auth Platform → Público pulsa «Publicar app». Para usarla tú no hace falta pasar la verificación de Google; seguirá saliendo el aviso de app no verificada al conectar.
+          </p>
+        </Section>
+      )}
+    </>
+  )
+}
 
 function ProfileSection() {
   const { draft: p, setDraft, dirty, commit, saving, settings, save } = useDraft('profile')

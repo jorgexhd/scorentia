@@ -50,13 +50,38 @@ export interface DocTotals {
   irpfEur: number
   totalEur: number
   withholdingEur: number
+  /** EUR por unidad de la divisa que se aplica de verdad (oficial o el que pusiste a mano). */
+  rate: number
+}
+
+type FxDoc = Pick<SalesDoc, 'lines' | 'exchange_rate' | 'foreign_withholding'> & Partial<Pick<SalesDoc, 'currency' | 'meta'>>
+
+/** Euros cobrados que escribiste a mano (PayPal, Wise…), o null si se usa el tipo oficial. */
+export function manualEur(doc: Partial<Pick<SalesDoc, 'currency' | 'meta'>>): number | null {
+  const m = doc.meta
+  if (!m || m.fx_mode !== 'manual' || m.fx_eur === undefined || m.fx_eur === null || doc.currency === 'EUR') return null
+  const n = Number(m.fx_eur)
+  return Number.isFinite(n) ? n : null
+}
+
+/** Tipo de cambio efectivo: con el modo manual sale de los euros cobrados ÷ lo que se esperaba cobrar en la divisa. */
+function effectiveRate(doc: FxDoc, total: number) {
+  const eur = manualEur(doc)
+  const net = round2(total - Number(doc.foreign_withholding || 0))
+  if (eur !== null && Math.abs(net) >= 0.01) return Math.abs(eur / net)
+  return Number(doc.exchange_rate || 1)
+}
+
+/** EUR por unidad de la divisa del documento (el oficial o el de tus euros cobrados). */
+export function docRate(doc: FxDoc): number {
+  return docTotals(doc).rate
 }
 
 export function lineBase(l: DocLine) {
   return round2(Number(l.qty || 0) * Number(l.price || 0) * (1 - Number(l.discount || 0) / 100))
 }
 
-export function docTotals(doc: Pick<SalesDoc, 'lines' | 'exchange_rate' | 'foreign_withholding'>): DocTotals {
+export function docTotals(doc: FxDoc): DocTotals {
   let gross = 0
   let base = 0
   const vatMap = new Map<number, number>()
@@ -76,7 +101,7 @@ export function docTotals(doc: Pick<SalesDoc, 'lines' | 'exchange_rate' | 'forei
   const irpf = round2([...irpfMap.entries()].reduce((s, [rate, b]) => s + round2((b * rate) / 100), 0))
   base = round2(base)
   const total = round2(base + vat - irpf)
-  const fx = Number(doc.exchange_rate || 1)
+  const fx = effectiveRate(doc, total)
   const irpfRates = [...irpfMap.keys()].filter((r) => r > 0)
   return {
     gross: round2(gross),
@@ -92,6 +117,7 @@ export function docTotals(doc: Pick<SalesDoc, 'lines' | 'exchange_rate' | 'forei
     irpfEur: round2(irpf * fx),
     totalEur: round2(total * fx),
     withholdingEur: round2(Number(doc.foreign_withholding || 0) * fx),
+    rate: fx,
   }
 }
 
@@ -276,7 +302,7 @@ export function model303Raw(ctx: FinanceCtx, year: number, q: Quarter): Omit<Mod
   let exentas = 0
   for (const d of incomeDocsIn(ctx, range)) {
     const t = docTotals(d)
-    const fx = Number(d.exchange_rate || 1)
+    const fx = t.rate
     if (d.tax_regime === 'eu_reverse') entregasUE += t.baseEur
     else if (d.tax_regime === 'export') noSujetas += t.baseEur
     else if (d.tax_regime === 'exempt') exentas += t.baseEur

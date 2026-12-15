@@ -20,6 +20,8 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 
 **Finanzas (como Holded)**
 - Facturas, rectificativas, presupuestos y proformas, varias divisas con cambio automático (BCE) y las menciones legales según el cliente (UE con inversión del sujeto pasivo, fuera de la UE no sujeta).
+- **Cambio de divisa oficial o manual**: en cada factura en otra moneda eliges *Oficial (BCE)* o *Manual*. En manual escribes los euros que te llegaron de verdad (por ejemplo, lo que te dio PayPal o Wise al pasarlo al banco) y quién aplicó el cambio. La app calcula el tipo resultante y lo compara con el oficial. Ingresos, impuestos e informes usan esos euros, y el PDF sigue en la moneda de la factura. Al **registrar el cobro** con otro importe en euros, la casilla *Usar este cambio en la factura* lo aplica a la factura directamente.
+- **Enviar la factura por correo** (con Gmail conectado): botón *Enviar* en la factura, con el PDF adjunto, el asunto y el saludo en el idioma del cliente. Queda anotado cuándo se envió.
 - **Los royalties también son facturas**: en *Ingresos y facturas* está todo junto y se filtra por categoría (royalties editoriales, derechos de autor, streaming…). Cada factura puede llevar los datos de la liquidación (periodo, tipo de derecho, obras, territorio) y sus adjuntos.
 - **Número de factura por pagador**: escribes el número que quieras al crear o editar una factura. Si lo dejas vacío, la app sugiere el siguiente siguiendo la pauta de ese cliente: iniciales + año + T + trimestre + correlativo (S26T3002). Avisa si el número ya existe.
 - **PDF con el formato de Holded**, en español o inglés, con tu logo, observaciones, IBAN opcional y pie con número, total, vencimiento y página. La *Nota interna* de cada factura no sale en el PDF.
@@ -39,6 +41,12 @@ Gestión de proyectos, contabilidad e impuestos para compositores y productores 
 - **Nóminas**: si además trabajas por cuenta ajena, registras cada nómina o el certificado de retenciones. Se suma a la renta y, si quieres, apunta el cobro en tesorería.
 - **Asesor IA** (opcional y gratuito, con Gemini): analiza un resumen anónimo de tu situación junto con los titulares del BOE del día y te dice qué te conviene hacer. Ver más abajo.
 - Libros registro de ingresos, gastos y bienes de inversión, libro diario según el PGC, sumas y saldos con mayor por cuenta y pérdidas y ganancias. Todo exportable a CSV (abre bien en Excel en español).
+
+**Correo (Gmail)**
+- Tu Gmail dentro de la app (*Correo*): Recibidos con sus categorías (Principal, Promociones, Social, Notificaciones), Destacados, Enviados, Borradores, Spam, Papelera y tus etiquetas. Incluye la búsqueda de Gmail (`from:`, `has:attachment`…), las conversaciones completas, responder, responder a todos, reenviar y redactar con adjuntos y tu firma. También archivar, borrar, destacar, etiquetar y marcar como leído o no leído. Funciona en el móvil.
+- Los correos se ven aislados (sin scripts) y las imágenes en línea se cargan dentro del mensaje.
+- **Conectado con el resto de la app**: los remitentes que son contactos tuyos enlazan a su ficha, y cada ficha de contacto muestra sus últimos correos con un botón para escribirle. Un adjunto se puede guardar en la ficha del contacto o convertir en un **gasto** o un **ingreso** (con el archivo, el concepto y la fecha ya puestos).
+- Requiere un acceso gratuito de Google que se crea una sola vez: ver *Correo de Gmail* más abajo.
 
 **General**: icono de la app (también para la pantalla de inicio del móvil) con la nueva paleta; diseño con el sistema D3 Motion (superficies neutras, tipografía Plus Jakarta Sans con cifras tabulares, animaciones con muelle que respetan *reducir movimiento*); ocupa todo el ancho disponible en el ordenador; modo claro, oscuro o automático; búsqueda global con <kbd>⌘K</kbd>; responsive; copias de seguridad en JSON y datos de ejemplo para probar.
 
@@ -97,11 +105,32 @@ La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisi�
 
 ---
 
+## Correo de Gmail (opcional, gratis)
+
+Google exige que cada app tenga su propio acceso a Gmail. Se crea una vez, en unos 10 minutos, y no cuesta nada. Los mismos pasos están en la app (*Correo* o *Ajustes → Correo*) con la dirección de redirección lista para copiar.
+
+1. Entra en [Google Cloud](https://console.cloud.google.com/projectcreate) con tu cuenta de Gmail y crea un proyecto (por ejemplo, «scorentia»).
+2. Activa la [API de Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com) en ese proyecto.
+3. En [Google Auth Platform](https://console.cloud.google.com/auth/overview) → *Empezar*: nombre de la app, tu correo de asistencia y público **Externo**. En *Público*, añade tu Gmail como **usuario de prueba**.
+4. En [Clientes](https://console.cloud.google.com/auth/clients) → *Crear cliente* → **Aplicación web**. En *URIs de redirección autorizados* pon `https://<tu-dominio>/api/google` (por ejemplo `https://scorentia.vercel.app/api/google`).
+5. En Vercel → **Settings → Environment Variables**, añade `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` con los valores del cliente y vuelve a publicar (*Deployments → Redeploy*).
+6. En la app, pulsa **Conectar Gmail**. Google avisa de que la app no está verificada. Como es la tuya, pulsa *Continuar* y deja marcada la casilla de Gmail.
+
+**Para no tener que reconectar cada semana**: mientras la app de Google esté *en pruebas*, Google caduca el permiso a los 7 días. En *Google Auth Platform → Público* pulsa **Publicar app**. No hace falta pasar la verificación para usarla tú: solo seguirá saliendo el aviso de app no verificada al conectar.
+
+Cómo funciona: el permiso de Google (*refresh token*) se guarda cifrado en una cookie de tu navegador, a la que solo accede la función `api/google` del servidor. Los correos no pasan por Supabase ni por el servidor: el navegador los lee directamente de Gmail con un permiso que caduca en una hora. Opcionales en Vercel: `GOOGLE_COOKIE_SECRET` (clave propia para cifrar la cookie; si no, se deriva del secreto del cliente) y `GOOGLE_REDIRECT_URI` (si usas otro dominio). Sin Vercel (modo local con `npm run dev`) también funciona si pones esas variables en `.env.local` y añades `http://localhost:5173/api/google` como URI de redirección.
+
+---
+
 ## Problemas frecuentes
 
 **«permission denied for table …» al guardar o cargar.** Supabase ya no da permisos automáticos a las tablas nuevas. Vuelve a ejecutar [`supabase/schema.sql`](supabase/schema.sql) completo en *SQL Editor* (no borra nada) y recarga la app.
 
 **«Could not find the … column» o «relation … does not exist».** La base de datos es de una versión anterior. La solución es la misma: vuelve a ejecutar `schema.sql`.
+
+**Gmail pide volver a conectar.** Suele pasar a los 7 días si la app de Google sigue *en pruebas*: publícala (ver *Correo de Gmail*). También ocurre si cambias `GOOGLE_CLIENT_SECRET` o retiras el acceso en tu cuenta de Google.
+
+**Al conectar Gmail sale «redirect_uri_mismatch».** La dirección del paso 4 tiene que coincidir exactamente con la de la app, incluido `https://` y sin barra final.
 
 **El asesor dice que falta la clave.** Pégala en *Asesor IA → Clave de Gemini*. Si la pusiste en Vercel, vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
 
@@ -115,6 +144,7 @@ La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisi�
 | Supabase · archivos | 1 GB en total, 50 MB por archivo | Sube las versiones de trabajo en **MP3 (320 kbps)** y guarda los WAV finales y los stems pesados en tu disco o Drive. En *Archivos* ves el espacio usado. |
 | Supabase · inactividad | El proyecto se pausa tras 7 días sin uso | Se reactiva desde el panel de Supabase con un clic (no se pierde nada). Usándola cada semana no ocurre. |
 | Vercel · Hobby | Uso personal sin coste | Sobrado para una persona |
+| Gmail API | Gratis, con un límite por segundo muy alto | Sin límite práctico para uso personal. Cada correo que envías admite hasta 25 MB de adjuntos |
 | Gemini · capa gratuita | Unas pocas consultas por minuto y un tope diario | Más que suficiente para pedir un análisis de vez en cuando |
 
 Si algún día necesitas más espacio para audio, el plan Pro de Supabase cuesta 25 $/mes (100 GB).
