@@ -271,6 +271,43 @@ export function expensesIn(ctx: FinanceCtx, range: [string, string]) {
   return ctx.expenses.filter((e) => isRealExpense(e) && inRange(e.date, range))
 }
 
+/** Valor a partir del cual un bien es «bien de inversión» a efectos del IVA (art. 108.Dos.5.º LIVA). */
+export const VAT_INVESTMENT_MIN = 3005.06
+
+/** Trimestre ('2026-4') en el que una compra declara su IVA: el de su fecha o el que elegiste. */
+export function vatPeriodOf(e: Pick<Expense, 'date' | 'meta'>): string {
+  const p = e.meta?.vat_period
+  if (p && /^\d{4}-[1-4]$/.test(p)) return p
+  return `${e.date.slice(0, 4)}-${quarterOf(e.date)}`
+}
+
+/** El trimestre de una fecha y los cuatro siguientes, para declarar el IVA de una factura que llegó tarde. */
+export function vatPeriodChoices(date: string): { value: string; label: string }[] {
+  let y = Number(date.slice(0, 4))
+  let q = quarterOf(date) as number
+  const out: { value: string; label: string }[] = []
+  for (let i = 0; i < 5; i++) {
+    out.push({ value: `${y}-${q}`, label: `${q}T ${y}${i === 0 ? ' (el de su fecha)' : ''}` })
+    q += 1
+    if (q > 4) {
+      q = 1
+      y += 1
+    }
+  }
+  return out
+}
+
+/** Compras cuyo IVA va en el 303 de ese trimestre. */
+export function vatExpensesIn(ctx: FinanceCtx, year: number, q: Quarter) {
+  const key = `${year}-${q}`
+  return ctx.expenses.filter((e) => isRealExpense(e) && !!e.date && vatPeriodOf(e) === key)
+}
+
+/** En el 303, solo es bien de inversión lo que se amortiza y cuesta al menos 3.005,06 €; lo demás va con los gastos corrientes. */
+export function isVatInvestment(e: Expense) {
+  return !!e.is_asset && Math.abs(expenseTotals(e).baseEur) >= VAT_INVESTMENT_MIN
+}
+
 /* ───────────── Modelo 303 · IVA trimestral ───────────── */
 
 export interface Model303 {
@@ -282,6 +319,8 @@ export interface Model303 {
   interiorInversion: { base: number; vat: number } // 30 / 31
   intraCorriente: { base: number; vat: number } // 36 / 37
   intraInversion: { base: number; vat: number } // 38 / 39
+  /** Devoluciones y abonos de proveedores: rectificación de deducciones. */
+  rectificacion: { base: number; vat: number } // 40 / 41
   totalDeducible: number // 45
   resultado: number // 46
   compensadoAnterior: number // 78
@@ -324,35 +363,38 @@ export function model303Raw(ctx: FinanceCtx, year: number, q: Quarter): Omit<Mod
   const interiorInversion = emptyBV()
   const intraCorriente = emptyBV()
   const intraInversion = emptyBV()
-  for (const e of expensesIn(ctx, range)) {
+  const rectificacion = emptyBV()
+  // El trimestre del IVA puede no ser el de la fecha (facturas que llegaron tarde)
+  for (const e of vatExpensesIn(ctx, year, q)) {
     const t = expenseTotals(e)
     const dedBase = e.vat_deductible ? round2(t.baseEur * vatPct(e)) : 0
+    const inv = isVatInvestment(e)
+    // Una devolución o un abono del proveedor (importe negativo) no resta de 28-39: rectifica deducciones (40/41)
+    const deduct = (bucket: { base: number; vat: number }) => {
+      const target = dedBase < 0 || t.deductibleVatEur < 0 ? rectificacion : bucket
+      target.base += dedBase
+      target.vat += t.deductibleVatEur
+    }
     if (e.tax_regime === 'national') {
       if (t.vatEur === 0) continue
-      const bucket = e.is_asset ? interiorInversion : interiorCorriente
-      bucket.base += dedBase
-      bucket.vat += t.deductibleVatEur
+      deduct(inv ? interiorInversion : interiorCorriente)
     } else if (e.tax_regime === 'eu_reverse') {
       // 10/11 incluye bienes y servicios; el IVA deducible de los bienes va a 36-39 y el
       // de los servicios a 28-31 (operaciones interiores), según las instrucciones del 303.
       intraAdq.base += t.baseEur
       intraAdq.vat += t.ispVatEur
       const goods = isEuGoods(e)
-      const bucket = goods ? (e.is_asset ? intraInversion : intraCorriente) : e.is_asset ? interiorInversion : interiorCorriente
-      bucket.base += dedBase
-      bucket.vat += t.deductibleVatEur
+      deduct(goods ? (inv ? intraInversion : intraCorriente) : inv ? interiorInversion : interiorCorriente)
     } else if (e.tax_regime === 'import_reverse') {
       ispOther.base += t.baseEur
       ispOther.vat += t.ispVatEur
-      const bucket = e.is_asset ? interiorInversion : interiorCorriente
-      bucket.base += dedBase
-      bucket.vat += t.deductibleVatEur
+      deduct(inv ? interiorInversion : interiorCorriente)
     }
   }
   const r = (o: { base: number; vat: number }) => ({ base: round2(o.base), vat: round2(o.vat) })
   const devengado = [...rates.entries()].map(([rate, v]) => ({ rate, ...r(v) })).sort((a, b) => a.rate - b.rate)
   const totalDevengado = round2(devengado.reduce((s, x) => s + x.vat, 0) + intraAdq.vat + ispOther.vat)
-  const totalDeducible = round2(interiorCorriente.vat + interiorInversion.vat + intraCorriente.vat + intraInversion.vat)
+  const totalDeducible = round2(interiorCorriente.vat + interiorInversion.vat + intraCorriente.vat + intraInversion.vat + rectificacion.vat)
   return {
     devengado,
     intraAdq: r(intraAdq),
@@ -362,6 +404,7 @@ export function model303Raw(ctx: FinanceCtx, year: number, q: Quarter): Omit<Mod
     interiorInversion: r(interiorInversion),
     intraCorriente: r(intraCorriente),
     intraInversion: r(intraInversion),
+    rectificacion: r(rectificacion),
     totalDeducible,
     resultado: round2(totalDevengado - totalDeducible),
     entregasUE: round2(entregasUE),

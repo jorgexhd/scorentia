@@ -91,7 +91,14 @@ export function PaymentModal({
             hint={amount > 0 && eur > 0 ? `1 ${currency} = ${(eur / amount).toLocaleString('es-ES', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} € en vez de ${rate.toLocaleString('es-ES', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} €` : undefined}
           />
         )}
-        <Select label="Cuenta" value={account} onChange={(e) => setAccount(e.target.value)} options={accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: a.name }))} placeholder="Sin cuenta (no afecta a tesorería)" />
+        <Select
+          label="Cuenta bancaria"
+          value={account}
+          onChange={(e) => setAccount(e.target.value)}
+          options={accounts.filter((a) => !a.archived).map((a) => ({ value: a.id, label: a.name }))}
+          placeholder="Sin cuenta (no afecta a tesorería)"
+          hint={accounts.some((a) => !a.archived) ? 'Dónde entra o sale el dinero, para la tesorería' : 'Aún no tienes cuentas: créalas en Tesorería → Nueva cuenta (banco, PayPal, Wise…)'}
+        />
         <Input label="Notas" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
     </Modal>

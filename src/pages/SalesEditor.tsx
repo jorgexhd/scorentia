@@ -9,6 +9,7 @@ import { contactRegime, CURRENCIES, REGIME_LABEL } from '@/lib/countries'
 import { fmtDate, fmtShort, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
 import { accountOptions, DOC_TYPE, PAY_STATE, QUOTE_STATE, ROYALTY_TYPES } from '@/lib/labels'
+import { docLedgerAccount, INCOME_ACCOUNTS, ledgerOptions } from '@/lib/accounting'
 import { applyContactTaxes, assignNumber, blankDoc, duplicateCode, duplicateDoc, LEGAL_MENTIONS, newLine, suggestCode } from '@/lib/sales'
 import { docPayState, docReserve, docTotals, lineBase, manualEur, type DocTotals } from '@/lib/tax'
 import { projectWorkflow } from '@/lib/projects'
@@ -98,7 +99,7 @@ export default function SalesEditor() {
       }
     }
     // Adjunto traído desde el correo («Crear ingreso con este archivo»)
-    const fromMail = params.get('correo') ? takeFiles() : null
+    const fromMail = takeFiles(params.get('correo'))
     if (fromMail) {
       setPendingFiles(fromMail.files)
       if (fromMail.date) d.issue_date = fromMail.date
@@ -570,6 +571,21 @@ export default function SalesEditor() {
               hint={contact && contactRegime(contact) !== doc.tax_regime ? `El régimen habitual de este cliente es «${REGIME_LABEL[contactRegime(contact)]}»` : undefined}
             />
             {doc.tax_regime !== 'national' && <p className="text-[12px] text-faint leading-relaxed">Se añadirá al PDF: «{LEGAL_MENTIONS[doc.tax_regime][doc.language]}»</p>}
+            {!isQuote && (
+              <Select
+                label="Cuenta contable"
+                value={docLedgerAccount(doc, settings)}
+                onChange={(e) => {
+                  const meta = { ...(doc.meta ?? {}) }
+                  const byCategory = docLedgerAccount({ category: doc.category, meta: {} }, settings)
+                  if (e.target.value === byCategory) delete meta.ledger_account
+                  else meta.ledger_account = e.target.value
+                  set({ meta })
+                }}
+                options={ledgerOptions(INCOME_ACCOUNTS, docLedgerAccount(doc, settings))}
+                hint={doc.meta?.ledger_account ? 'Elegida a mano para esta factura' : 'La de su categoría. Cámbiala si este ingreso va a otra cuenta'}
+              />
+            )}
             {!isQuote && (
               <Select
                 label="Cuenta de cobro"

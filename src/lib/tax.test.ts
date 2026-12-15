@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { DEFAULT_SETTINGS } from './defaults'
-import { journal, trialBalance } from './accounting'
+import { docLedgerAccount, expenseLedgerAccount, journal, trialBalance } from './accounting'
 import {
   amortizationIn,
   docPayState,
@@ -10,7 +10,9 @@ import {
   expenseTotals,
   model130,
   model303,
+  model303Raw,
   model347,
+  vatPeriodChoices,
   model349,
   noWithholdingReserve,
   withholdingModel,
@@ -363,3 +365,56 @@ describe('vivienda afecta, reducción por inicio y aplazamientos', () => {
 function ctxBase(): FinanceCtx {
   return { contacts: [], settings: DEFAULT_SETTINGS, movements: [], docs: [], expenses: [] }
 }
+
+describe('303: devoluciones, bienes de inversión y facturas que llegan tarde', () => {
+  it('una devolución del proveedor va a rectificación de deducciones (40/41), no resta de la 28', () => {
+    const ctx = { ...ctxBase(), expenses: [exp({ base: 500, date: '2026-07-10' }), exp({ base: -2000, date: '2026-07-20', concept: 'Ordenador devuelto' })] }
+    const m = model303Raw(ctx, 2026, 3)
+    expect(m.interiorCorriente).toEqual({ base: 500, vat: 105 })
+    expect(m.rectificacion).toEqual({ base: -2000, vat: -420 })
+    expect(m.totalDeducible).toBe(-315)
+  })
+
+  it('solo es bien de inversión en el IVA desde 3.005,06 €', () => {
+    const ctx = {
+      ...ctxBase(),
+      expenses: [
+        exp({ base: 2500, date: '2026-09-01', is_asset: true, asset_type: 'computer', asset_rate: 26 }),
+        exp({ base: 4000, date: '2026-09-02', is_asset: true, asset_type: 'equipment', asset_rate: 12 }),
+        exp({ base: 1500, date: '2026-09-03', tax_regime: 'eu_reverse', is_asset: true, asset_type: 'furniture', asset_rate: 10, meta: { eu_kind: 'goods' } }),
+      ],
+    }
+    const m = model303Raw(ctx, 2026, 3)
+    expect(m.interiorCorriente.base).toBe(2500)
+    expect(m.interiorInversion.base).toBe(4000)
+    expect(m.intraCorriente.base).toBe(1500)
+    expect(m.intraInversion.base).toBe(0)
+  })
+
+  it('el IVA de una factura que llegó tarde se puede declarar en un trimestre posterior; el IRPF sigue en su fecha', () => {
+    const late = exp({ base: 1000, date: '2026-09-11', meta: { vat_period: '2026-4' } })
+    const ctx = { ...ctxBase(), expenses: [late] }
+    expect(model303Raw(ctx, 2026, 3).totalDeducible).toBe(0)
+    expect(model303Raw(ctx, 2026, 4).totalDeducible).toBe(210)
+    expect(model130(ctx, 2026, 3).detalle.gastosReales).toBe(1000)
+    expect(vatPeriodChoices('2026-11-30').map((o) => o.value)).toEqual(['2026-4', '2027-1', '2027-2', '2027-3', '2027-4'])
+  })
+})
+
+describe('cuenta contable', () => {
+  it('por defecto la de la categoría (705); se puede elegir otra y el diario la usa', () => {
+    const settings = DEFAULT_SETTINGS
+    const d = doc({ category: 'composicion', lines: [line(1000, 21, 0)] })
+    expect(docLedgerAccount(d, settings)).toBe('705')
+    const d2 = { ...d, id: 'x2', meta: { ledger_account: '759' } }
+    expect(docLedgerAccount(d2, settings)).toBe('759')
+    const j = journal({ ...ctxBase(), docs: [d2] }, ['2026-01-01', '2026-12-31'])
+    expect(j[0].lines.find((l) => l.credit === 1000)?.account).toBe('759')
+  })
+  it('en un bien de inversión manda la cuenta de inmovilizado', () => {
+    const settings = DEFAULT_SETTINGS
+    expect(expenseLedgerAccount(exp({ is_asset: true, asset_type: 'computer', meta: { ledger_account: '628' } }), settings)).toBe('217')
+    expect(expenseLedgerAccount(exp({ meta: { ledger_account: '623' } }), settings)).toBe('623')
+  })
+})
+

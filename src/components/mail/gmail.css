@@ -1,0 +1,196 @@
+/* Aspecto de Gmail para el correo: colores, letra y detalles propios.
+   Solo afecta a lo que lleva la clase .gm (la página de correo y la ventana de redactar). */
+@import '@fontsource-variable/roboto';
+@import '@fontsource-variable/google-sans-flex';
+
+/* En una capa para que las utilidades de Tailwind (text-*, bg-*) puedan cambiar estos valores */
+@layer components {
+/* Tema oscuro (el de la app por defecto) */
+.gm {
+  /* La app usa letra base de 14 px; aquí las medidas van en píxeles como en Gmail */
+  --spacing: 4px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --gm-bg: #131314;
+  --gm-surface: #1e1f20;
+  --gm-text: #e3e3e3;
+  --gm-text-2: #c4c7c5;
+  --gm-text-3: #9aa0a6;
+  --gm-icon: #c4c7c5;
+  --gm-hover: rgba(227, 227, 227, 0.08);
+  --gm-press: rgba(227, 227, 227, 0.12);
+  --gm-divider: rgba(255, 255, 255, 0.08);
+  --gm-row-read: #1e1f20;
+  --gm-row-unread: #2b2c2f;
+  --gm-row-selected: #004a77;
+  --gm-row-shadow: inset 1px 0 0 #3c4043, inset -1px 0 0 #3c4043, 0 1px 3px 0 rgba(0, 0, 0, 0.6);
+  --gm-nav-active: #004a77;
+  --gm-nav-active-text: #c2e7ff;
+  --gm-compose-bg: #004a77;
+  --gm-compose-text: #c2e7ff;
+  --gm-search: #282a2c;
+  --gm-search-focus: #3c3d3f;
+  --gm-primary: #a8c7fa;
+  --gm-on-primary: #062e6f;
+  --gm-chip: #444746;
+  --gm-chip-text: #e3e3e3;
+  --gm-star: #fdd663;
+  --gm-outline: #8e918f;
+  --gm-head: #282a2c;
+  --gm-danger: #f28b82;
+  --gm-quote: #444746;
+  --gm-tab-primary: #a8c7fa;
+  --gm-tab-promotions: #6dd58c;
+  --gm-tab-social: #7cacf8;
+  --gm-tab-updates: #ffb870;
+  --gm-scrim: rgba(0, 0, 0, 0.5);
+  --gm-elev: 0 4px 8px 3px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.5);
+  font-family: 'Roboto Variable', Roboto, Arial, sans-serif;
+  color: var(--gm-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tema claro: los colores de Gmail */
+[data-theme='light'] .gm,
+.gm[data-theme='light'] {
+  --gm-bg: #f6f8fc;
+  --gm-surface: #ffffff;
+  --gm-text: #1f1f1f;
+  --gm-text-2: #444746;
+  --gm-text-3: #5e5e5e;
+  --gm-icon: #444746;
+  --gm-hover: rgba(68, 71, 70, 0.08);
+  --gm-press: rgba(68, 71, 70, 0.12);
+  --gm-divider: rgba(100, 121, 143, 0.122);
+  --gm-row-read: #f2f6fc;
+  --gm-row-unread: #ffffff;
+  --gm-row-selected: #c2dbff;
+  --gm-row-shadow: inset 1px 0 0 #dadce0, inset -1px 0 0 #dadce0, 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+  --gm-nav-active: #d3e3fd;
+  --gm-nav-active-text: #001d35;
+  --gm-compose-bg: #c2e7ff;
+  --gm-compose-text: #001d35;
+  --gm-search: #e9eef6;
+  --gm-search-focus: #ffffff;
+  --gm-primary: #0b57d0;
+  --gm-on-primary: #ffffff;
+  --gm-chip: #dde3ea;
+  --gm-chip-text: #444746;
+  --gm-star: #f4b400;
+  --gm-outline: #747775;
+  --gm-head: #f2f6fc;
+  --gm-danger: #d93025;
+  --gm-quote: #e8eaed;
+  --gm-tab-primary: #0b57d0;
+  --gm-tab-promotions: #188038;
+  --gm-tab-social: #1a73e8;
+  --gm-tab-updates: #e37400;
+  --gm-scrim: rgba(32, 33, 36, 0.5);
+  --gm-elev: 0 4px 8px 3px rgba(60, 64, 67, 0.15), 0 1px 3px rgba(60, 64, 67, 0.3);
+}
+
+.gm-sans {
+  font-family: 'Google Sans Flex Variable', 'Google Sans', 'Roboto Variable', Roboto, Arial, sans-serif;
+}
+
+/* Botón redondo de icono (40 px) con el círculo de Gmail al pasar el ratón */
+.gm-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  color: var(--gm-icon);
+  transition: background-color 0.15s;
+}
+.gm-icon:hover {
+  background: var(--gm-hover);
+}
+.gm-icon:active {
+  background: var(--gm-press);
+}
+.gm-icon:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+.gm-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+.gm-icon.sm {
+  width: 32px;
+  height: 32px;
+}
+.gm-icon.sm svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Filas de la bandeja */
+.gm-row {
+  background: var(--gm-row-read);
+  box-shadow: inset 0 -1px 0 0 var(--gm-divider);
+}
+.gm-row.unread {
+  background: var(--gm-row-unread);
+}
+.gm-row.selected {
+  background: var(--gm-row-selected);
+}
+@media (hover: hover) {
+  .gm-row:hover {
+    box-shadow: var(--gm-row-shadow);
+    z-index: 2;
+  }
+}
+.gm-row .gm-hover-actions {
+  display: none;
+}
+@media (hover: hover) {
+  .gm-row:hover .gm-hover-actions {
+    display: flex;
+  }
+  .gm-row:hover .gm-date {
+    display: none;
+  }
+}
+
+.gm-check {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--gm-primary);
+  cursor: pointer;
+}
+
+.gm-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gm-outline) transparent;
+}
+
+/* Menú lateral del móvil y ventana de redactar */
+@keyframes gm-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes gm-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gm-drawer[data-state='open'] {
+    animation: gm-drawer-in 0.25s cubic-bezier(0.2, 0, 0, 1);
+  }
+  .gm-rise {
+    animation: gm-rise 0.2s cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+}

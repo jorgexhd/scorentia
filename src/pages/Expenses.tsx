@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -33,7 +33,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { takeFiles } from '@/lib/gmail/handoff'
+import { doneFiles, peekFiles } from '@/lib/gmail/handoff'
 import { useRows } from '@/hooks/useData'
 import { useSettings } from '@/hooks/useSettings'
 import { PeriodPicker, usePeriod } from '@/hooks/usePeriod'
@@ -116,13 +116,14 @@ export default function Expenses() {
   const newProject = params.get('proyecto')
   const newSupplier = params.get('proveedor')
   const viewId = params.get('ver')
+  const mailKey = params.get('correo')
   const mailFiles = useRef<File[]>([])
   const fresh = useMemo(() => {
     if (!isNew) return null
     const e = blankExpense(settings.taxes.vat_default)
     e.project_id = newProject
     // Adjunto traído desde el correo («Crear gasto con este archivo»)
-    const fromMail = params.get('correo') ? takeFiles() : null
+    const fromMail = peekFiles(mailKey)
     mailFiles.current = fromMail?.files ?? []
     if (fromMail?.concept) e.concept = fromMail.concept
     if (fromMail?.date) e.date = fromMail.date
@@ -134,7 +135,10 @@ export default function Expenses() {
       e.currency = sup.currency || 'EUR'
     }
     return e
-  }, [isNew, newProject, newSupplier]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isNew, newProject, newSupplier, mailKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (fresh) doneFiles(mailKey)
+  }, [fresh, mailKey])
   const open: Expense | null = fresh ?? (viewId ? (expenses.find((x) => x.id === viewId) ?? null) : null)
   const close = () => setParams({})
 

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { AlertCircle, Building2, CalendarClock, Check, Copy, Info as InfoIcon, Landmark, UserRound } from 'lucide-react'
+import { AlertCircle, ArrowRight, Building2, CalendarClock, Check, Copy, Info as InfoIcon, Landmark, Undo2, UserRound } from 'lucide-react'
 import { useMutations, useRows } from '@/hooks/useData'
 import { useFinance } from '@/hooks/useDomain'
 import { useSettings } from '@/hooks/useSettings'
@@ -11,6 +11,7 @@ import {
   annualEstimate,
   model130,
   model303,
+  model303Raw,
   model347,
   model349,
   KEY349_LABEL,
@@ -20,11 +21,15 @@ import {
   taxDeadlines,
   withholdingModel,
   expenseTotals,
+  quarterOf,
+  vatPeriodOf,
+  VAT_INVESTMENT_MIN,
   type Quarter,
 } from '@/lib/tax'
 import { filedBy, filingResult, modelOf, myBoxes100, myBoxes130, myBoxes303, myBoxes390, myBoxesWithholding, RESULT_BOX, type FilingModel } from '@/lib/filings'
 import { CompareCtx, CompareHeader, ExtraBoxes, FiledBanner, FilingModal, useCompare, whoLabel, type Compare, type FilingTarget } from '@/components/finance/FilingCompare'
 import { workIncome } from '@/lib/irpf'
+import type { Expense } from '@/lib/types'
 import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, PageSkeleton, Select, Segmented, Stat, Table, Tabs } from '@/components/ui'
 import { useConfirm } from '@/components/ui/overlay'
 
@@ -111,6 +116,7 @@ export default function Taxes() {
   const { settings, save } = useSettings()
   const { rows: accounts } = useRows('accounts')
   const mm = useMutations('movements')
+  const me = useMutations('expenses')
   const confirm = useConfirm()
   const [{ year, q }, setPeriod] = useState(() => defaultPeriod(today))
   const [tab, setTab] = useState<Tab>('summary')
@@ -132,6 +138,7 @@ export default function Taxes() {
       work: workIncome(ctx.payrolls ?? [], year),
       reserve: noWithholdingReserve(ctx, range),
       reserveYear: noWithholdingReserve(ctx, [`${year}-01-01`, `${year}-12-31`]),
+      lateVat: lateVatFor(ctx, year, q),
     }
   }, [ctx, year, q])
 
@@ -397,6 +404,21 @@ export default function Taxes() {
       {tab === '303' && (
         <div className="space-y-5">
         <FiledBanner model="303" filing={filings[fkey('303')]} mine={mine303} onEdit={() => markFiled(fkey('303'), `Modelo 303 ${period}`, amount303)} />
+        {data.lateVat && (
+          <LateVatCard
+            info={data.lateVat}
+            q={q}
+            year={year}
+            filedNow={!!filings[fkey('303')]}
+            onMove={(e, to) => {
+              const meta = { ...(e.meta ?? {}) }
+              if (to) meta.vat_period = to
+              else delete meta.vat_period
+              return me.update(e.id, { meta }).then(() => toast.success(to ? `El IVA de «${e.concept}» se declara en el ${q}T` : 'Vuelve a su trimestre'))
+            }}
+            onOpen={(e) => nav(`/gastos?ver=${e.id}`)}
+          />
+        )}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="space-y-5">
             <Section compare={compareFor(fkey('303'))} title="IVA devengado" subtitle={`Modelo 303 · ${period}`} action={<FilingStatus k={fkey('303')} label={`Modelo 303 ${period}`} amount={amount303} />}>
@@ -422,7 +444,7 @@ export default function Taxes() {
             </Section>
             <Section compare={compareFor(fkey('303'))} title="Información adicional">
               <Casilla n="59" label="Entregas intracomunitarias de bienes y servicios" value={m303.entregasUE} hint="Clientes de la UE con NIF-IVA" />
-              <Casilla n="120" label="Operaciones no sujetas por reglas de localización" value={m303.noSujetas} hint="Clientes fuera de la UE (EE. UU., Reino Unido…)" />
+              <Casilla n="120" label="Operaciones no sujetas por reglas de localización" value={m303.noSujetas} hint="Clientes fuera de la UE (EE. UU., Reino Unido…). Algunas gestorías lo ponen en la 60 (exportaciones); no cambia el resultado" />
               {m303.exentas > 0 && <Casilla label="Operaciones exentas" value={m303.exentas} />}
             </Section>
           </div>
@@ -430,12 +452,18 @@ export default function Taxes() {
             <Section compare={compareFor(fkey('303'))} title="IVA deducible">
               <Casilla n="28" label="Operaciones interiores corrientes · base" value={m303.interiorCorriente.base} />
               <Casilla n="29" label="Operaciones interiores corrientes · cuota" value={m303.interiorCorriente.vat} />
-              <Casilla n="30" label="Bienes de inversión interiores · base" value={m303.interiorInversion.base} />
+              <Casilla n="30" label="Bienes de inversión interiores · base" value={m303.interiorInversion.base} hint={`Solo bienes que se amortizan y cuestan ${num(VAT_INVESTMENT_MIN)} € o más; los demás van en la 28`} />
               <Casilla n="31" label="Bienes de inversión interiores · cuota" value={m303.interiorInversion.vat} />
               <Casilla n="36" label="Adquisiciones intracomunitarias corrientes · base" value={m303.intraCorriente.base} />
               <Casilla n="37" label="Adquisiciones intracomunitarias corrientes · cuota" value={m303.intraCorriente.vat} />
               <Casilla n="38" label="Adquisiciones intracomunitarias inversión · base" value={m303.intraInversion.base} />
               <Casilla n="39" label="Adquisiciones intracomunitarias inversión · cuota" value={m303.intraInversion.vat} />
+              {(m303.rectificacion.base !== 0 || m303.rectificacion.vat !== 0) && (
+                <>
+                  <Casilla n="40" label="Rectificación de deducciones · base" value={m303.rectificacion.base} hint="Devoluciones y abonos de proveedores" />
+                  <Casilla n="41" label="Rectificación de deducciones · cuota" value={m303.rectificacion.vat} />
+                </>
+              )}
               <Casilla n="45" label="Total a deducir" value={m303.totalDeducible} strong />
             </Section>
             <Section compare={compareFor(fkey('303'))} title="Resultado">
@@ -503,6 +531,7 @@ export default function Taxes() {
             </Note>
           </div>
         </div>
+        <QuarterByQuarter130 year={year} q={q} quarters={data.yearQ.map((x) => x.m130)} filed={data.yearQ.map((x) => shown('130', `130-${year}-${x.q}`, myBoxes130(x.m130)['19']))} rate={settings.taxes.model130_rate} reserve={data.reserveYear.reserve} taxes={settings.taxes} />
         </div>
       )}
 
@@ -824,7 +853,7 @@ interface Shown {
   differs: boolean
 }
 
-const SHOWN_303 = ['01', '03', '04', '06', '07', '09', '10', '11', '12', '13', '27', '59', '120', '28', '29', '30', '31', '36', '37', '38', '39', '45', '46', '110', '78', '87', '69', '71']
+const SHOWN_303 = ['01', '03', '04', '06', '07', '09', '10', '11', '12', '13', '27', '59', '120', '28', '29', '30', '31', '36', '37', '38', '39', '40', '41', '45', '46', '110', '78', '87', '69', '71']
 const SHOWN_100 = ['0180', '0218', '0222', '0224', '0233', '0234', '0235', '0012', '0013', '0019', '0022', '0025', '0500', '0545', '0546', '0587', '0599', '0596', '0604', '0670']
 
 function ModelCard({ model, title, s, note, onClick, optional }: { model: string; title: string; s: Shown; note: string; onClick: () => void; optional?: boolean }) {
@@ -865,5 +894,238 @@ function FiledCell({ s }: { s: Shown }) {
       </span>
       {s.differs && <span className="block text-[11px] font-normal text-warning">{d > 0 ? '+' : ''}{money(d)}</span>}
     </td>
+  )
+}
+
+/* ───────────── IVA de compras que no entró en los 303 ya presentados ───────────── */
+
+interface LateVatQuarter {
+  year: number
+  q: Quarter
+  filed: number
+  mine: number
+  gap: number
+  candidates: Expense[]
+}
+interface LateVat {
+  quarters: LateVatQuarter[]
+  moved: Expense[]
+}
+
+/** Trimestres presentados del último año en los que tus gastos tienen más IVA deducible que lo que se dedujo. */
+function lateVatFor(ctx: ReturnType<typeof useFinance>['ctx'], year: number, q: Quarter): LateVat | null {
+  const here = `${year}-${q}`
+  const back: { year: number; q: Quarter }[] = []
+  let y = year
+  let qq = q as number
+  for (let i = 0; i < 4; i++) {
+    qq -= 1
+    if (qq < 1) {
+      qq = 4
+      y -= 1
+    }
+    back.push({ year: y, q: qq as Quarter })
+  }
+  const ownIn = (e: Expense, p: { year: number; q: Quarter }) => !!e.date && Number(e.date.slice(0, 4)) === p.year && quarterOf(e.date) === p.q
+  const moved = ctx.expenses.filter((e) => e.meta?.vat_period === here && back.some((p) => ownIn(e, p)))
+  const quarters: LateVatQuarter[] = []
+  for (const p of back) {
+    const filed45 = ctx.settings.filings?.[`303-${p.year}-${p.q}`]?.boxes?.['45']
+    if (filed45 == null) continue
+    const mine = model303Raw(ctx, p.year, p.q).totalDeducible
+    const gap = round2(mine - Number(filed45))
+    if (gap < 1) continue
+    // Solo gastos cuyo IVA cabe en la diferencia: uno mayor no puede ser el que faltó
+    const candidates = ctx.expenses
+      .filter((e) => {
+        if (e.recurrence || !ownIn(e, p) || vatPeriodOf(e) !== `${p.year}-${p.q}`) return false
+        const vat = expenseTotals(e).deductibleVatEur
+        return vat > 0 && vat <= gap + 1
+      })
+      .sort((a, b) => expenseTotals(b).deductibleVatEur - expenseTotals(a).deductibleVatEur)
+      .slice(0, 5)
+    quarters.push({ ...p, filed: Number(filed45), mine, gap, candidates })
+  }
+  return quarters.length || moved.length ? { quarters, moved } : null
+}
+
+function LateVatCard({
+  info,
+  q,
+  year,
+  filedNow,
+  onMove,
+  onOpen,
+}: {
+  info: LateVat
+  q: Quarter
+  year: number
+  filedNow: boolean
+  onMove: (e: Expense, to: string | null) => Promise<unknown>
+  onOpen: (e: Expense) => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const run = (e: Expense, to: string | null) => {
+    setBusy(e.id)
+    onMove(e, to).finally(() => setBusy(null))
+  }
+  const total = round2(info.quarters.reduce((s, x) => s + x.gap, 0))
+  const Line = ({ e, moved }: { e: Expense; moved?: boolean }) => (
+    <li className="flex items-center gap-3 py-2">
+      <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(e)}>
+        <div className="truncate text-[13px] font-medium text-text hover:underline">{e.concept || 'Gasto sin concepto'}</div>
+        <div className="text-[12px] text-faint">
+          {fmtDate(e.date)}
+          {moved && ' · se deduce en este trimestre'}
+        </div>
+      </button>
+      <span className="amount shrink-0 text-[13px] text-text">{money(expenseTotals(e).deductibleVatEur)}</span>
+      {moved ? (
+        <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} loading={busy === e.id} disabled={filedNow} onClick={() => run(e, null)}>
+          Deshacer
+        </Button>
+      ) : (
+        <Button size="sm" icon={<ArrowRight className="size-3.5" />} loading={busy === e.id} disabled={filedNow} onClick={() => run(e, `${year}-${q}`)}>
+          Deducir en el {q}T
+        </Button>
+      )}
+    </li>
+  )
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex gap-3 px-4 pt-4">
+        <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
+        <div className="space-y-1 text-[13px] leading-relaxed text-muted [&_strong]:text-text">
+          <div className="font-semibold text-text">{info.quarters.length ? `IVA sin deducir en trimestres ya presentados: ${money(total)}` : 'IVA de trimestres anteriores'}</div>
+          {info.quarters.length > 0 && (
+            <p>
+              Tus gastos de estos trimestres tienen más IVA deducible del que se dedujo en el 303 presentado. Si a la gestoría le faltó alguna factura, su IVA se puede deducir en un
+              trimestre posterior (hay 4 años de plazo): pásala a este trimestre y díselo a la gestoría. Si la gestoría lo dejó fuera a propósito (no era deducible), no hagas nada.
+            </p>
+          )}
+          {filedNow && <p>Este trimestre ya está presentado: para mover facturas, elige un trimestre pendiente.</p>}
+        </div>
+      </div>
+      <div className="mx-4 mt-2 pb-2">
+        {info.moved.length > 0 && (
+          <ul className="divide-y divide-border-soft border-t border-border-soft">
+            {info.moved.map((e) => (
+              <Line key={e.id} e={e} moved />
+            ))}
+          </ul>
+        )}
+        {info.quarters.map((x) => (
+          <div key={`${x.year}-${x.q}`} className="border-t border-border-soft pt-2">
+            <div className="text-[12px] text-faint">
+              <span className="font-semibold text-muted">
+                {x.q}T {x.year}
+              </span>{' '}
+              · presentado {money(x.filed)} · en tus gastos {money(x.mine)} · <span className="font-medium text-warning">{money(x.gap)} sin deducir</span>
+            </div>
+            <ul className="divide-y divide-border-soft">
+              {x.candidates.map((e) => (
+                <Line key={e.id} e={e} />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+/* ───────────── 130 trimestre a trimestre ───────────── */
+
+function QuarterByQuarter130({
+  year,
+  q,
+  quarters,
+  filed,
+  rate,
+  reserve,
+  taxes,
+}: {
+  year: number
+  q: Quarter
+  quarters: ReturnType<typeof model130>[]
+  filed: Shown[]
+  rate: number
+  reserve: number
+  taxes: { hard_to_justify: boolean; hard_to_justify_rate: number; hard_to_justify_cap: number }
+}) {
+  const rows = quarters.slice(0, q).map((m, i) => {
+    const p = i ? quarters[i - 1] : null
+    const ingresos = round2(m.ingresos - (p?.ingresos ?? 0))
+    const gastos = round2(m.gastos - (p?.gastos ?? 0))
+    const rend = round2(ingresos - gastos)
+    const ret = round2(m.retenciones - (p?.retenciones ?? 0))
+    const s = filed[i]
+    return { q: i + 1, ingresos, gastos, rend, cuota: round2((rend * rate) / 100), ret, pago: s.known ? Math.max(0, s.value) : Math.max(0, s.mine), presentado: s.known, by: s.by }
+  })
+  const total = rows.reduce(
+    (a, r) => ({ ingresos: a.ingresos + r.ingresos, gastos: a.gastos + r.gastos, rend: a.rend + r.rend, cuota: a.cuota + r.cuota, ret: a.ret + r.ret, pago: a.pago + r.pago }),
+    { ingresos: 0, gastos: 0, rend: 0, cuota: 0, ret: 0, pago: 0 },
+  )
+  const last = quarters[q - 1]
+  const djFull = taxes.hard_to_justify && last.detalle.dificilJustificacion >= taxes.hard_to_justify_cap - 0.005
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader
+        title={`Trimestre a trimestre · ${year}`}
+        subtitle={`Lo que ganaste en cada trimestre y lo que pagas por él. El 130 es acumulado: cada trimestre pagas el ${rate} % de todo el año menos lo ya pagado y lo retenido.`}
+      />
+      <div className="overflow-x-auto">
+        <Table compact>
+          <thead>
+            <tr>
+              <th>Trimestre</th>
+              <th className="num">Ingresos</th>
+              <th className="num">Gastos</th>
+              <th className="num">Rendimiento</th>
+              <th className="num">{rate} %</th>
+              <th className="num">Retenciones</th>
+              <th className="num">A ingresar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.q} className={cn(r.q === q && 'bg-raised/60')}>
+                <td className="font-medium">
+                  {r.q}T {r.presentado && <Badge tone="success">{r.by === 'self' ? 'presentado' : 'gestoría'}</Badge>}
+                </td>
+                <td className="num">{money(r.ingresos)}</td>
+                <td className="num text-muted">− {money(r.gastos)}</td>
+                <td className="num">{money(r.rend)}</td>
+                <td className="num text-muted">{money(r.cuota)}</td>
+                <td className="num text-muted">− {money(r.ret)}</td>
+                <td className="num font-semibold">{money(r.pago)}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-border">
+              <td className="font-semibold">Año</td>
+              <td className="num font-semibold">{money(round2(total.ingresos))}</td>
+              <td className="num text-muted">− {money(round2(total.gastos))}</td>
+              <td className="num font-semibold">{money(round2(total.rend))}</td>
+              <td className="num text-muted">{money(round2(total.cuota))}</td>
+              <td className="num text-muted">− {money(round2(total.ret))}</td>
+              <td className="num font-semibold">{money(round2(total.pago))}</td>
+            </tr>
+          </tbody>
+        </Table>
+      </div>
+      <div className="space-y-1.5 border-t border-border-soft px-4 py-3 text-[12px] leading-relaxed text-faint">
+        <p>
+          «Gastos» incluye las amortizaciones
+          {taxes.hard_to_justify
+            ? ` y el ${taxes.hard_to_justify_rate} % de gastos de difícil justificación (máximo ${money(taxes.hard_to_justify_cap, 'EUR', { decimals: 0 })} al año${djFull ? ': este año ya está completo, así que a partir de ahora no baja más el 130' : ''})`
+            : ''}
+          . Un trimestre con pocas facturas o con compras grandes (equipo, cuota de autónomos) sale bajo aunque hayas facturado bastante en el año.
+        </p>
+        <p>
+          «A ingresar» puede no ser exactamente el {rate} % menos las retenciones: si un trimestre salió negativo, se descuenta en el siguiente, y donde hay modelo presentado cuenta lo que se presentó.
+          La reserva del año ({money(reserve)}) es sobre lo facturado sin retención y sin restar gastos, por eso suele ser mayor que el 130: la diferencia la recuperas en la renta o te sirve para pagarla.
+        </p>
+      </div>
+    </Card>
   )
 }

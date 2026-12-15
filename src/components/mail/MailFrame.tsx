@@ -7,7 +7,7 @@ import { cn } from '@/lib/format'
  * Cuerpo de un correo en un iframe aislado: sin scripts ni formularios (sandbox sin allow-scripts),
  * los enlaces abren en otra pestaña y la altura se ajusta al contenido.
  */
-export function MailFrame({ msg, className }: { msg: ParsedMessage; className?: string }) {
+export function MailFrame({ msg, className, bare }: { msg: ParsedMessage; className?: string; /** Sin borde, como el cuerpo de un correo en Gmail. */ bare?: boolean }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(120)
   const [cids, setCids] = useState<Record<string, string>>({})
@@ -68,7 +68,7 @@ export function MailFrame({ msg, className }: { msg: ParsedMessage; className?: 
 
   return (
     <div className={className}>
-      <div className="overflow-hidden rounded-tile border border-border-soft bg-white">
+      <div className={bare ? 'overflow-hidden rounded-lg bg-white' : 'overflow-hidden rounded-tile border border-border-soft bg-white'}>
         <iframe
           ref={ref}
           title={msg.subject || 'Correo'}
@@ -79,11 +79,21 @@ export function MailFrame({ msg, className }: { msg: ParsedMessage; className?: 
           style={{ height }}
         />
       </div>
-      {hasQuote && (
-        <button onClick={() => setShowQuoted((v) => !v)} className={cn('mt-1.5 rounded-full bg-raised px-2.5 py-0.5 text-[12px] text-muted hover:text-text')} title={showQuoted ? 'Ocultar texto citado' : 'Mostrar texto citado'}>
-          {showQuoted ? 'Ocultar texto citado' : '··· Mostrar texto citado'}
-        </button>
-      )}
+      {hasQuote &&
+        (bare ? (
+          <button
+            onClick={() => setShowQuoted((v) => !v)}
+            className="mt-2 inline-flex h-3.5 w-6 items-center justify-center rounded-full bg-[var(--gm-quote)] text-[10px] leading-none tracking-[-1px] text-[var(--gm-text-2)] hover:brightness-95"
+            aria-label={showQuoted ? 'Ocultar texto citado' : 'Mostrar texto citado'}
+            title={showQuoted ? 'Ocultar texto citado' : 'Mostrar contenido recortado'}
+          >
+            •••
+          </button>
+        ) : (
+          <button onClick={() => setShowQuoted((v) => !v)} className={cn('mt-1.5 rounded-full bg-raised px-2.5 py-0.5 text-[12px] text-muted hover:text-text')} title={showQuoted ? 'Ocultar texto citado' : 'Mostrar texto citado'}>
+            {showQuoted ? 'Ocultar texto citado' : '··· Mostrar texto citado'}
+          </button>
+        ))}
     </div>
   )
 }

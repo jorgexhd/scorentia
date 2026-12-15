@@ -10,8 +10,9 @@ import { fmtDate, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
 import { accountOptions, EXPENSE_PAY_STATE, EXPENSE_REGIME } from '@/lib/labels'
 import { advance, FREQ_LABEL, generateRecurring } from '@/lib/recurring'
-import { ASSET_TYPES, expensePayState, expenseTotals } from '@/lib/tax'
+import { ASSET_TYPES, expensePayState, expenseTotals, VAT_INVESTMENT_MIN, vatPeriodChoices, vatPeriodOf } from '@/lib/tax'
 import { applyHome, HOME_KIND_LABEL, homePcts, type HomeKind } from '@/lib/home'
+import { ASSET_ACCOUNTS, EXPENSE_ACCOUNTS, expenseLedgerAccount, ledgerOptions } from '@/lib/accounting'
 import type { AssetType, Expense, ExpenseRegime, FileRow, Recurrence } from '@/lib/types'
 import { AmountInput, Badge, Button, Checkbox, Input, Segmented, Select, Switch, Textarea } from '../ui'
 import { Drawer, useConfirm } from '../ui/overlay'
@@ -180,6 +181,18 @@ export function ExpenseDrawer({ expense, onClose, initialFiles }: { expense: Exp
             placeholder="Sin proveedor"
           />
           <Select label="Categoría" value={e.category} onChange={(ev) => set({ category: ev.target.value, irpf_rate: ev.target.value === 'alquiler' ? 19 : e.irpf_rate })} options={settings.expense_categories.map((c) => ({ value: c.id, label: c.name }))} />
+          <Select
+            label="Cuenta contable"
+            value={expenseLedgerAccount(e, settings)}
+            onChange={(ev) => {
+              const meta = { ...(e.meta ?? {}) }
+              if (ev.target.value === expenseLedgerAccount({ ...e, meta: {} }, settings)) delete meta.ledger_account
+              else meta.ledger_account = ev.target.value
+              set({ meta })
+            }}
+            options={ledgerOptions(e.is_asset ? ASSET_ACCOUNTS : EXPENSE_ACCOUNTS, expenseLedgerAccount(e, settings))}
+            hint={e.meta?.ledger_account ? 'Elegida a mano para este gasto' : e.is_asset ? 'La del tipo de bien' : 'La de su categoría'}
+          />
           <Input label={isTemplate ? 'Primera fecha' : 'Fecha de factura'} type="date" value={e.date} onChange={(ev) => set({ date: ev.target.value, recurrence: e.recurrence ? { ...e.recurrence, next: ev.target.value } : null })} />
           <Input label="Nº de factura del proveedor" value={e.number ?? ''} onChange={(ev) => set({ number: ev.target.value || null })} className="mono" />
           <Select
@@ -280,6 +293,26 @@ export function ExpenseDrawer({ expense, onClose, initialFiles }: { expense: Exp
             )}
           </div>
           <Checkbox checked={e.vat_deductible} onChange={(v) => set({ vat_deductible: v })} label="IVA deducible" hint="Desmárcalo si el IVA no es deducible (se suma al gasto en el IRPF)" />
+          {e.vat_deductible && e.date && Number(e.vat_rate) > 0 && e.tax_regime !== 'no_vat' && !isTemplate && (
+            <Select
+              label="Declarar el IVA en el 303 del"
+              value={vatPeriodOf(e)}
+              onChange={(ev) => {
+                const own = vatPeriodChoices(e.date)[0].value
+                const meta = { ...(e.meta ?? {}) }
+                if (ev.target.value === own) delete meta.vat_period
+                else meta.vat_period = ev.target.value
+                set({ meta })
+              }}
+              options={(() => {
+                const list = vatPeriodChoices(e.date)
+                const cur = vatPeriodOf(e)
+                return list.some((o) => o.value === cur) ? list : [...list, { value: cur, label: cur.replace(/^(\d{4})-(\d)$/, '$2T $1') }]
+              })()}
+              hint={e.meta?.vat_period ? 'El gasto sigue en su fecha para el IRPF; solo su IVA se declara en ese trimestre.' : 'Si la factura te llegó tarde o no entró en el 303 de su trimestre, puedes deducir el IVA en uno posterior.'}
+              wrapClass="max-w-sm"
+            />
+          )}
           <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-md bg-raised/60 p-3 text-[13px] md:grid-cols-4">
             <Mini label="Base" value={money(t.base, e.currency)} />
             <Mini label={e.tax_regime === 'national' ? 'IVA' : e.tax_regime === 'no_vat' ? 'IVA' : 'IVA autoliquidado (+ y −)'} value={money(e.tax_regime === 'national' ? t.vat : t.ispVat, e.currency)} />
@@ -294,7 +327,10 @@ export function ExpenseDrawer({ expense, onClose, initialFiles }: { expense: Exp
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="text-[13px] font-semibold">Bien de inversión</div>
-              <div className="text-[12px] text-faint">Equipos que se amortizan en varios años (ordenador, monitores, sintetizadores…)</div>
+              <div className="text-[12px] text-faint">
+                Equipos que se amortizan en varios años (ordenador, monitores, sintetizadores…).{' '}
+                {e.is_asset && Math.abs(t.baseEur) < VAT_INVESTMENT_MIN ? 'En el IVA va con las compras corrientes: no llega a 3.005,06 €.' : ''}
+              </div>
             </div>
             <Switch checked={e.is_asset} onChange={(v) => set({ is_asset: v, asset_type: v ? (e.asset_type ?? 'computer') : null, asset_rate: v ? (e.asset_rate ?? ASSET_TYPES[e.asset_type ?? 'computer'].rate) : null })} label="Bien de inversión" />
           </div>

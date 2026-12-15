@@ -13,6 +13,7 @@ import { flag } from '@/lib/countries'
 import { downloadBlob, downloadCsv } from '@/lib/csv'
 import { fmtDate, fmtShort, money, num, round2, todayISO } from '@/lib/format'
 import { PAY_STATE } from '@/lib/labels'
+import { accountName, docLedgerAccount } from '@/lib/accounting'
 import { reserveYear } from '@/lib/reserve'
 import { ROYALTY_CATS } from '@/lib/catalog'
 import { docPayState, docRate, docReserve, docTotals, type DocTotals, type PayState } from '@/lib/tax'
@@ -176,6 +177,20 @@ export default function Income() {
     },
     { id: 'vencimiento', label: 'Vencimiento', defaultVisible: false, className: 'whitespace-nowrap text-muted', cell: ({ d }) => (d.due_date ? fmtDate(d.due_date, 'd MMM') : '—') },
     { id: 'cuenta', label: 'Cuenta de cobro', defaultVisible: false, className: 'text-muted', cell: ({ d }) => d.meta?.account ?? '—' },
+    {
+      id: 'contable',
+      label: 'Cuenta contable',
+      defaultVisible: false,
+      className: 'text-muted',
+      cell: ({ d }) => {
+        const a = docLedgerAccount(d, settings)
+        return (
+          <span className="whitespace-nowrap" title={accountName(a)}>
+            <span className="mono">{a}</span> {accountName(a)}
+          </span>
+        )
+      },
+    },
     { id: 'proyecto', label: 'Proyecto', defaultVisible: false, className: 'text-muted', cell: ({ d }) => <span className="block max-w-40 truncate">{d.project_id ? (projectName.get(d.project_id) ?? '—') : '—'}</span> },
     { id: 'base', label: 'Base', num: true, cell: ({ d, t }) => <MoneyCell value={t.base} eur={t.baseEur} currency={d.currency} rate={t.rate} source={d.meta?.fx_source} />, footer: money(totals.base) },
     { id: 'iva', label: 'IVA', num: true, defaultVisible: false, className: 'text-muted', cell: ({ t }) => (t.vat ? money(t.vatEur) : '—'), footer: money(totals.vat) },
@@ -289,9 +304,10 @@ export default function Income() {
       x.reserve,
       PAY_STATE[x.pay.state].label,
       x.d.meta?.account ?? '',
+      docLedgerAccount(x.d, settings),
     ])
   const exportCsv = (rows: Row[], name: string) =>
-    downloadCsv(name, ['Fecha', 'Número', 'Tipo', 'Cliente', 'NIF', 'Concepto', 'Base', 'IVA', 'IRPF', 'Total', 'Moneda', 'Cambio', 'Fuente del cambio', 'Base EUR', 'Total EUR', 'A apartar', 'Estado', 'Cuenta'], csvRows(rows))
+    downloadCsv(name, ['Fecha', 'Número', 'Tipo', 'Cliente', 'NIF', 'Concepto', 'Base', 'IVA', 'IRPF', 'Total', 'Moneda', 'Cambio', 'Fuente del cambio', 'Base EUR', 'Total EUR', 'A apartar', 'Estado', 'Cuenta de cobro', 'Cuenta contable'], csvRows(rows))
 
   async function bulk(work: () => Promise<void>, done: string) {
     try {

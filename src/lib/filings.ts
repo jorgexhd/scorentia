@@ -221,6 +221,8 @@ export function myBoxes303(m: Model303): Record<string, number> {
     '37': m.intraCorriente.vat,
     '38': m.intraInversion.base,
     '39': m.intraInversion.vat,
+    '40': m.rectificacion.base,
+    '41': m.rectificacion.vat,
     '45': m.totalDeducible,
     '46': m.resultado,
     '59': m.entregasUE,

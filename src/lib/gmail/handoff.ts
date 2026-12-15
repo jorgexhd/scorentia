@@ -8,18 +8,31 @@ export interface FilesHandoff {
   date?: string
 }
 
-let pending: FilesHandoff | null = null
+let pending: (FilesHandoff & { key: string }) | null = null
 
-export function handFiles(h: FilesHandoff) {
-  pending = h
+/** Deja los archivos preparados y devuelve la clave que viaja en la URL (`?correo=clave`). */
+export function handFiles(h: FilesHandoff): string {
+  const key = Math.random().toString(36).slice(2, 10)
+  pending = { ...h, key }
+  return key
 }
 
 /**
- * Lo recoge la pantalla de destino. Se borra justo después (no en el acto) porque React, en desarrollo,
- * ejecuta dos veces algunos cálculos y los dos deben ver el mismo adjunto.
+ * La pantalla de destino lo lee sin borrarlo: React puede repetir o descartar un render
+ * (modo de desarrollo, carga diferida) y todos deben ver el mismo adjunto.
  */
-export function takeFiles(): FilesHandoff | null {
-  const h = pending
-  if (h) setTimeout(() => pending === h && (pending = null), 0)
+export function peekFiles(key: string | null | undefined): FilesHandoff | null {
+  return key && pending?.key === key ? pending : null
+}
+
+/** Ya se ha usado (llamar desde un efecto, cuando la pantalla está montada). */
+export function doneFiles(key: string | null | undefined) {
+  if (key && pending?.key === key) pending = null
+}
+
+/** Leer y olvidar a la vez, para usar dentro de un efecto. */
+export function takeFiles(key: string | null | undefined): FilesHandoff | null {
+  const h = peekFiles(key)
+  doneFiles(key)
   return h
 }

@@ -401,6 +401,8 @@ export interface DocMeta {
   internal_note?: string
   /** Última vez que se envió por correo desde la app (AAAA-MM-DD). */
   emailed_at?: string
+  /** Cuenta contable de ingresos (PGC) elegida a mano; si no, la de la categoría (705 por defecto). */
+  ledger_account?: string
 }
 
 export interface SalesDoc extends BaseRow {
@@ -451,6 +453,10 @@ export interface ExpenseMeta {
   fx_source?: string
   /** Oculto en las listas; sigue contando en impuestos. */
   archived?: boolean
+  /** Trimestre del 303 en el que se declara su IVA ('2026-4'), si no es el de su fecha (p. ej. una factura que llegó tarde). */
+  vat_period?: string
+  /** Cuenta contable (PGC) elegida a mano; si no, la de la categoría. */
+  ledger_account?: string
 }
 
 export interface Expense extends BaseRow {
