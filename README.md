@@ -121,9 +121,10 @@ La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisi�
 Usa la **misma clave de Gemini** que el asesor (si no la has puesto, la pide al escanear la primera factura).
 
 - Con la clave guardada en la app, **tu navegador envía la factura directamente a Google**, sin pasar por Vercel: no hay límite de 60 s y admite archivos de hasta 14 MB. Si la clave solo está en Vercel (`GEMINI_API_KEY`), va por la función `/api/scan`, con un máximo de 3 MB y 60 s.
-- Pide a Gemini que piense lo mínimo (leer una factura no necesita razonar), así que cada una tarda unos segundos; mientras lee, ves los segundos que lleva. Si un modelo falla o no responde, prueba con otro.
+- Pide a Gemini que piense lo mínimo (leer una factura no necesita razonar), así que cada una tarda unos segundos; mientras lee, ves los segundos que lleva.
+- **Cuando Gemini va saturado** (pasa a menudo: Google se queda sin responder o contesta «overloaded»), la app no se queda esperando. Si el modelo Flash no ha contestado en 12 s, lanza a la vez el Flash-Lite (otro modelo, más rápido) y se queda con la primera respuesta. Si uno falla al momento, pasa al siguiente sin esperar. Si aun así no sale, espera y lo reintenta sola (a los 8 s y a los 25 s, con cuenta atrás) antes de darte el error. Si varias fallan, *Reintentar las que han fallado* las vuelve a poner en cola. Al pasar el ratón por el error ves qué respondió cada modelo.
 - Las fotos grandes se reducen solas antes de enviarlas. Si una pesa más del límite, ábrela con *Nuevo gasto* y adjúntala a mano.
-- Las lee de una en una para no pasar el límite por minuto de la capa gratuita; si Google pide esperar, la app espera y lo reintenta.
+- Las lee de una en una para no pasar el límite por minuto de la capa gratuita; si Google pide esperar, la app espera 30 s y lo reintenta. Si se acaba la cuota diaria de un modelo, deja de usarlo hasta el día siguiente y sigue con los demás.
 - Qué se envía: **la factura completa** (con tu nombre y tu NIF, que figuran en ella) y la lista de tus categorías de gasto. Con una clave **gratuita**, Google puede usar lo que le envías para mejorar sus productos; con una clave **de pago**, no (ver abajo).
 - Si el proveedor ya está en Contactos lo reconoce por el NIF o el nombre, y repite la categoría que usaste con él la última vez.
 - Revisa siempre lo que propone antes de aprobarlo: es una ayuda para no teclear, no una contabilidad automática. *Revisar en detalle* abre el formulario completo del gasto con la factura ya adjunta.
@@ -171,6 +172,8 @@ Cómo funciona: el permiso de Google (*refresh token*) se guarda cifrado en una 
 **El asesor dice que falta la clave.** Pégala en *Asesor IA → Clave de Gemini*. Si la pusiste en Vercel, vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
 
 **Escanear facturas tarda o da error del servidor.** Guarda tu clave de Gemini en la app (*Asesor IA → Clave de Gemini*, o en el propio escáner): así las facturas se leen directamente desde el navegador, sin el límite de 60 s de Vercel.
+
+**«Gemini está saturado» o «no ha respondido» tras 3 intentos.** Es Google, no la app: sus modelos van a rachas. Espera unos minutos y pulsa *Reintentar*; las demás facturas siguen leyéndose mientras tanto.
 
 ---
 

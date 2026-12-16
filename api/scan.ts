@@ -46,33 +46,44 @@ async function authorized(req: Req): Promise<{ ok: true } | { ok: false; status:
 
 /* ───────────── Modelos ───────────── */
 
-let modelCache: { at: number; models: string[] } | null = null
+const FLASH = 'gemini-flash-latest'
+const LITE = 'gemini-flash-lite-latest'
+let modelCache: { key: string; at: number; models: string[] } | null = null
 
-/** Modelos «flash» disponibles para esta clave, del más nuevo al más antiguo (todos leen PDF e imágenes). */
+/**
+ * Modelos a probar, en este orden: el Flash (el que mejor lee) y enseguida el Flash-Lite (el más rápido,
+ * y otro modelo distinto). El alias gemini-flash-latest y el Flash más nuevo suelen ser el mismo modelo:
+ * si ese va saturado, probarlo dos veces seguidas no sirve de nada.
+ */
 async function candidateModels(key: string): Promise<string[]> {
   if (env('GEMINI_MODEL')) return [env('GEMINI_MODEL')]
-  if (modelCache && Date.now() - modelCache.at < 12 * 3600_000) return modelCache.models
-  const fallback = ['gemini-flash-latest', 'gemini-flash-lite-latest']
+  if (modelCache?.key === key && Date.now() - modelCache.at < 12 * 3600_000) return modelCache.models
+  const fallback = [FLASH, LITE]
   try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) })
-    if (!r.ok) return fallback
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(6000) })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const json = (await r.json()) as { models?: { name: string; supportedGenerationMethods?: string[] }[] }
     const version = (n: string) => Number(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0)
     const names = (json.models ?? [])
       .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''))
       .filter((n) => /^gemini-\d/.test(n) && n.includes('flash') && !/(image|tts|audio|live|embedding|exp|thinking|-\d{3,})/.test(n))
-      .sort((a, b) => {
-        const score = (n: string) => version(n) * 10 - (n.includes('lite') ? 3 : 0) - (n.includes('preview') ? 1 : 0)
-        return score(b) - score(a)
-      })
-    const models = [...new Set(['gemini-flash-latest', ...names.slice(0, 3), 'gemini-flash-lite-latest'])]
-    modelCache = { at: Date.now(), models }
+      .sort((a, b) => version(b) - version(a) || Number(a.includes('preview')) - Number(b.includes('preview')))
+    const flash = names.filter((n) => !n.includes('lite'))
+    const lite = names.filter((n) => n.includes('lite'))
+    const models = [...new Set([FLASH, LITE, ...flash.slice(0, 2), ...lite.slice(0, 1)])]
+    modelCache = { key, at: Date.now(), models }
     return models
   } catch {
+    // Sin lista (Google lento o caído): los alias, y no se vuelve a preguntar en 10 minutos
+    modelCache = { key, at: Date.now() - 12 * 3600_000 + 10 * 60_000, models: fallback }
     return fallback
   }
 }
+
+/** Modelos que han agotado la cuota diaria con esta clave: no se vuelven a probar hasta mañana. */
+const exhausted = new Map<string, number>()
+const exhaustedKey = (key: string, model: string) => `${key.slice(-6)}:${model}`
 
 /* ───────────── Extracción ───────────── */
 
@@ -166,86 +177,163 @@ type Thinking = { thinkingLevel: 'minimal' | 'low' } | { thinkingBudget: number 
  * Leer una factura no necesita razonar: con el pensamiento al mínimo el modelo responde en segundos.
  * Los Flash recientes piensan bastante por defecto, y un PDF podía tardar más de un minuto.
  * Gemini 2.5 se regula con thinkingBudget (0 = sin pensar); del 3 en adelante, con thinkingLevel.
- * Si un modelo no admite el nivel pedido, extract() repite la llamada sin esta opción.
+ * No todos admiten «minimal» (Gemini 3.8 Flash empieza en «low»): se prueba de menos a más y
+ * se recuerda el que ha funcionado con cada modelo.
  */
-export function thinkingFor(model: string): Thinking {
+export function thinkingSteps(model: string): Thinking[] {
   const v = Number(model.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? NaN)
   const lite = model.includes('lite')
-  if (v < 2.5) return null
-  if (v < 3) return lite ? null : { thinkingBudget: 0 }
+  if (v < 2.5) return [null]
+  if (v < 3) return lite ? [null] : [{ thinkingBudget: 0 }, null]
   // Del 3 en adelante y los alias -latest (que apuntan al más nuevo)
-  return { thinkingLevel: lite ? 'minimal' : 'low' }
+  return [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, null]
 }
+const thinkingStep = new Map<string, number>()
+export const thinkingFor = (model: string) => thinkingSteps(model)[thinkingStep.get(model) ?? 0]
 
-async function extract(key: string, model: string, file: { mime: string; data: string }, categories: { id: string; name: string }[], signal: AbortSignal, thinking = thinkingFor(model)) {
+async function extract(key: string, model: string, file: { mime: string; data: string }, categories: { id: string; name: string }[], signal: AbortSignal) {
   const ids = categories.map((c) => c.id)
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    signal,
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: file.mime, data: file.data } }, { text: prompt(categories) }] }],
-      generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json', responseSchema: schema(ids), ...(thinking ? { thinkingConfig: thinking } : {}) },
-    }),
-  })
-  const json = (await r.json().catch(() => ({}))) as GeminiResponse
-  // Nivel de pensamiento no admitido por este modelo: otra vez, con su configuración por defecto
-  if (!r.ok && thinking && r.status === 400 && /think/i.test(json.error?.message ?? '')) return extract(key, model, file, categories, signal, null)
-  if (!r.ok) return { ok: false as const, status: r.status, message: json.error?.message ?? `HTTP ${r.status}` }
-  const cand = json.candidates?.[0]
-  const text = (cand?.content?.parts ?? [])
-    .filter((p) => !p.thought && p.text)
-    .map((p) => p.text)
-    .join('')
-    .trim()
-  try {
-    const raw = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')) as Record<string, unknown>
-    return { ok: true as const, data: clean(raw, ids) }
-  } catch {
-    return { ok: false as const, status: 502, message: `Respuesta no válida (${cand?.finishReason ?? 'sin motivo'})` }
+  const steps = thinkingSteps(model)
+  for (let i = thinkingStep.get(model) ?? 0; ; i++) {
+    const thinking = steps[i]
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      signal,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: file.mime, data: file.data } }, { text: prompt(categories) }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json', responseSchema: schema(ids), ...(thinking ? { thinkingConfig: thinking } : {}) },
+      }),
+    })
+    const json = (await r.json().catch(() => ({}))) as GeminiResponse
+    // Nivel de pensamiento no admitido por este modelo: el siguiente de la lista
+    if (!r.ok && thinking && i < steps.length - 1 && r.status === 400 && /think/i.test(json.error?.message ?? '')) continue
+    thinkingStep.set(model, i)
+    if (!r.ok) return { ok: false as const, status: r.status, message: json.error?.message ?? `HTTP ${r.status}` }
+    const cand = json.candidates?.[0]
+    const text = (cand?.content?.parts ?? [])
+      .filter((p) => !p.thought && p.text)
+      .map((p) => p.text)
+      .join('')
+      .trim()
+    try {
+      const raw = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')) as Record<string, unknown>
+      return { ok: true as const, data: clean(raw, ids) }
+    } catch {
+      return { ok: false as const, status: 502, message: `Respuesta no válida (${cand?.finishReason ?? 'sin motivo'})` }
+    }
   }
 }
 
-export type ReadResult =
-  | { ok: true; data: ReturnType<typeof clean>; model: string }
-  | { ok: false; code: 'invalid_key' | 'rate_limit' | 'timeout' | 'failed'; error: string; detail?: string }
+export type ReadCode = 'invalid_key' | 'rate_limit' | 'quota' | 'busy' | 'timeout' | 'failed'
+export type ReadResult = { ok: true; data: ReturnType<typeof clean>; model: string } | { ok: false; code: ReadCode; error: string; detail?: string }
+
+export interface ReadOptions {
+  /** Tiempo total para esta factura. */
+  budgetMs: number
+  /** Si el modelo no ha contestado en este tiempo, se lanza también el siguiente y vale el primero que llegue. */
+  hedgeMs?: number
+  /** Aviso de cada modelo que se lanza (0 = el primero). */
+  onStep?: (model: string, index: number) => void
+}
+
+const MAX_PARALLEL = 2
 
 /**
- * Prueba los modelos en orden hasta que uno lea la factura, sin pasar del tiempo dado.
- * Cada llamada lleva su propio límite para no quedarse colgada esperando a Gemini.
+ * Lee la factura con el primer modelo que conteste bien, sin pasar del tiempo dado.
+ *
+ * Gemini a veces se queda minutos sin responder o devuelve «overloaded» (503). En vez de esperar a
+ * que un modelo agote su tiempo para probar el siguiente, si el primero no ha contestado en hedgeMs
+ * se lanza también el siguiente (otro modelo) y se queda la primera respuesta buena; la otra se cancela.
+ * Si uno falla enseguida (503, 429, 404…), se pasa al siguiente sin esperar.
  */
-export async function readInvoice(key: string, file: { mime: string; data: string }, categories: { id: string; name: string }[], opts: { budgetMs: number; perCallMs: number }): Promise<ReadResult> {
+export function readInvoice(key: string, file: { mime: string; data: string }, categories: { id: string; name: string }[], opts: ReadOptions): Promise<ReadResult> {
   const started = Date.now()
   const left = () => opts.budgetMs - (Date.now() - started)
-  const models = await candidateModels(key)
-  const errors: string[] = []
-  let limited = false
-  let timedOut = false
-  for (const model of models) {
-    if (left() < 5000) break
-    const timeout = Math.min(opts.perCallMs, left())
-    let out: Awaited<ReturnType<typeof extract>>
-    try {
-      out = await extract(key, model, file, categories, AbortSignal.timeout(timeout))
-    } catch (e) {
-      const name = (e as Error)?.name
-      if (name === 'TimeoutError' || name === 'AbortError') {
-        timedOut = true
-        errors.push(`${model}: sin respuesta en ${Math.round(timeout / 1000)} s`)
-        continue
-      }
-      throw e // sin conexión o bloqueado por el navegador: lo decide quien llama
-    }
-    if (out.ok) return { ok: true, data: out.data, model }
-    errors.push(`${model}: ${out.message}`)
-    if (out.status === 429) limited = true
-    if ((out.status === 400 || out.status === 401 || out.status === 403) && /api key/i.test(out.message))
-      return { ok: false, code: 'invalid_key', error: 'La clave de Gemini no es válida.', detail: out.message }
-  }
-  const detail = errors.slice(-3).join(' | ')
-  if (limited) return { ok: false, code: 'rate_limit', error: 'Has llegado al límite de Gemini por minuto. Espera un poco.', detail }
-  if (timedOut) return { ok: false, code: 'timeout', error: 'Gemini está tardando demasiado en responder. Prueba otra vez en un rato.', detail }
-  return { ok: false, code: 'failed', error: 'Gemini no ha podido leer la factura.', detail }
+  const hedgeMs = opts.hedgeMs ?? 12_000
+  return candidateModels(key).then(
+    (all) =>
+      new Promise<ReadResult>((resolve, reject) => {
+        const models = all.filter((m) => (exhausted.get(exhaustedKey(key, m)) ?? 0) < Date.now())
+        const stop = new AbortController()
+        const errors: string[] = []
+        let limited = 0
+        let daily = 0
+        let busy = 0
+        let other = 0
+        let network: unknown = null
+        let next = 0
+        let running = 0
+        let done = false
+        let hedge: ReturnType<typeof setTimeout> | undefined
+
+        const finish = (r: ReadResult | { reject: unknown }) => {
+          if (done) return
+          done = true
+          clearTimeout(deadline)
+          clearTimeout(hedge)
+          stop.abort()
+          if ('reject' in r) reject(r.reject)
+          else resolve(r)
+        }
+        const failure = (timedOut: boolean): ReadResult | { reject: unknown } => {
+          const detail = errors.slice(-4).join(' | ') || undefined
+          // Sin ninguna respuesta de Google (sin conexión, bloqueado por el navegador): lo decide quien llama
+          if (network && !limited && !busy && !other && !timedOut) return { reject: network }
+          if (!models.length || (limited && limited === daily && !busy && !other && !timedOut)) return { ok: false, code: 'quota', error: 'Has gastado la cuota diaria de Gemini de esta clave. Vuelve mañana o usa una clave de pago.', detail }
+          if (limited && !busy && !other && !timedOut) return { ok: false, code: 'rate_limit', error: 'Has llegado al límite de Gemini por minuto.', detail }
+          if (busy) return { ok: false, code: 'busy', error: 'Gemini está saturado ahora mismo (Google responde «overloaded»).', detail }
+          if (timedOut) return { ok: false, code: 'timeout', error: 'Gemini no ha respondido a tiempo.', detail }
+          return { ok: false, code: 'failed', error: 'Gemini no ha podido leer la factura.', detail }
+        }
+        const deadline = setTimeout(() => {
+          errors.push(`sin respuesta en ${Math.round(opts.budgetMs / 1000)} s`)
+          finish(failure(true))
+        }, Math.max(0, left()))
+
+        const launch = () => {
+          if (done) return
+          clearTimeout(hedge)
+          if (next >= models.length || left() < 4000) {
+            if (!running) finish(failure(left() < 4000))
+            return
+          }
+          const index = next++
+          const model = models[index]
+          running++
+          opts.onStep?.(model, index)
+          hedge = setTimeout(() => running < MAX_PARALLEL && launch(), hedgeMs)
+          extract(key, model, file, categories, stop.signal).then(
+            (out) => {
+              running--
+              if (done) return
+              if (out.ok) return finish({ ok: true, data: out.data, model })
+              errors.push(`${model}: ${out.status} ${out.message}`)
+              if ((out.status === 400 || out.status === 401 || out.status === 403) && /api key/i.test(out.message))
+                return finish({ ok: false, code: 'invalid_key', error: 'La clave de Gemini no es válida.', detail: out.message })
+              if (out.status === 429) {
+                limited++
+                if (/per ?day|PerDay|daily/i.test(out.message)) {
+                  daily++
+                  exhausted.set(exhaustedKey(key, model), Date.now() + 6 * 3600_000)
+                }
+              } else if (out.status >= 500 && out.status !== 502) busy++
+              else other++
+              launch()
+            },
+            (e: unknown) => {
+              running--
+              if (done) return
+              errors.push(`${model}: ${e instanceof Error ? e.message : String(e)}`)
+              network = e
+              launch()
+            },
+          )
+        }
+        if (!models.length) return finish(failure(false))
+        launch()
+      }),
+  )
 }
 
 const MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
@@ -280,11 +368,11 @@ export default async function handler(req: Req, res: Res) {
   // Vercel corta la función a los 60 s (vercel.json): se responde antes, siempre con JSON
   let out: ReadResult
   try {
-    out = await readInvoice(key, { mime, data }, categories, { budgetMs: 52_000, perCallMs: 40_000 })
+    out = await readInvoice(key, { mime, data }, categories, { budgetMs: 52_000, hedgeMs: 12_000 })
   } catch (e) {
     return res.status(502).json({ error: 'No se ha podido conectar con Gemini.', detail: e instanceof Error ? e.message : String(e) })
   }
   if (out.ok) return res.status(200).json({ data: out.data, model: out.model })
-  const status = { invalid_key: 401, rate_limit: 429, timeout: 504, failed: 502 }[out.code]
+  const status = { invalid_key: 401, rate_limit: 429, quota: 429, busy: 503, timeout: 504, failed: 502 }[out.code]
   return res.status(status).json({ error: out.error, code: out.code, detail: out.detail })
 }

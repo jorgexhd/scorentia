@@ -239,3 +239,23 @@ export function scanToProposal(scan: ScannedInvoice, fileName: string, blank: Ex
 
   return { expense: e, newContact, matchedBy: match?.by ?? null, paid: s.paid !== false, duplicateOf, warnings }
 }
+
+/**
+ * Cuánto esperar antes de volver a intentarlo (0 = no reintentar). Google recomienda espaciar los
+ * reintentos: si Gemini va saturado, volver a llamar al segundo suele fallar igual.
+ */
+export function retryDelay(code: string | undefined, attempt: number): number {
+  switch (code) {
+    case 'rate_limit':
+      return attempt <= 2 ? 30_000 : 0
+    case 'busy':
+    case 'timeout':
+      return attempt === 1 ? 8_000 : attempt === 2 ? 25_000 : 0
+    case 'failed':
+      return attempt === 1 ? 5_000 : 0
+    case undefined: // sin conexión o error inesperado
+      return attempt === 1 ? 5_000 : 0
+    default: // quota, too_big…: reintentar no cambia nada
+      return 0
+  }
+}

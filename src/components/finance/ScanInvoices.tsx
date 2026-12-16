@@ -10,7 +10,7 @@ import { eurRate } from '@/lib/fx'
 import { applyHome } from '@/lib/home'
 import { EXPENSE_REGIME } from '@/lib/labels'
 import { expenseTotals } from '@/lib/tax'
-import { normName, normTaxId, scanToProposal, type ScannedInvoice, type ScanProposal } from '@/lib/invoiceScan'
+import { normName, normTaxId, retryDelay, scanToProposal, type ScannedInvoice, type ScanProposal } from '@/lib/invoiceScan'
 import type { Contact, Expense } from '@/lib/types'
 import { AmountInput, Badge, Button, Checkbox, Input, Select } from '../ui'
 import { Modal } from '../ui/overlay'
@@ -27,7 +27,13 @@ interface ScanItem {
   status: Status
   /** Cuándo empezó a leerse (para enseñar los segundos que lleva). */
   startedAt?: number
+  /** Qué está pasando mientras lee o espera (otro modelo, reintento…). */
+  note?: string
+  /** Hasta cuándo espera antes de reintentar. */
+  until?: number
   error?: string
+  /** Detalle técnico del error (qué respondió cada modelo). */
+  detail?: string
   proposal?: ScanProposal
   /** Crear el proveedor nuevo al aprobar (si no, se queda sin proveedor o con el que elijas). */
   useNew: boolean
@@ -58,7 +64,7 @@ function toBase64(blob: Blob): Promise<string> {
   })
 }
 
-const fail = (message: string, code?: string) => Object.assign(new Error(message), { code })
+const fail = (message: string, code?: string, detail?: string) => Object.assign(new Error(message), { code, detail })
 
 /** Las fotos grandes se reducen (2200 px, JPEG) para que quepan y se lean igual de bien. */
 async function prepare(file: File, max: number): Promise<{ mime: string; data: string }> {
@@ -86,14 +92,15 @@ async function prepare(file: File, max: number): Promise<{ mime: string; data: s
  * Con la clave guardada en la app, el navegador habla directamente con Gemini: sin el límite de
  * 60 s ni de 4,5 MB de Vercel y sin un salto de más. Si la clave solo está en Vercel, va por /api/scan.
  */
-async function scanFile(file: File, categories: { id: string; name: string }[], apiKey?: string): Promise<ScannedInvoice> {
+async function scanFile(file: File, categories: { id: string; name: string }[], apiKey?: string, onStep?: (model: string, index: number) => void): Promise<ScannedInvoice> {
   const direct = !!apiKey && VALID_KEY.test(apiKey)
   const payload = await prepare(file, direct ? MAX_DIRECT : MAX_SERVER)
   if (direct) {
     try {
-      const out = await readInvoice(apiKey!, payload, categories, { budgetMs: 150_000, perCallMs: 75_000 })
+      // Si el primer modelo no ha contestado en 12 s, se prueba a la vez con otro (vale el primero que llegue)
+      const out = await readInvoice(apiKey!, payload, categories, { budgetMs: 60_000, hedgeMs: 12_000, onStep })
       if (out.ok) return out.data
-      throw fail(out.error, out.code)
+      throw fail(out.error, out.code, out.detail)
     } catch (e) {
       if ((e as { code?: string }).code) throw e
       // No se ha podido conectar con Google desde el navegador: se intenta por el servidor si cabe
@@ -116,7 +123,7 @@ async function scanViaServer(payload: { mime: string; data: string }, categories
     throw fail('No se ha podido conectar con el servidor. Revisa la conexión.')
   }
   const text = await r.text()
-  let json: { data?: ScannedInvoice; error?: string; code?: string } = {}
+  let json: { data?: ScannedInvoice; error?: string; code?: string; detail?: string } = {}
   try {
     json = JSON.parse(text)
   } catch {
@@ -126,7 +133,7 @@ async function scanViaServer(payload: { mime: string; data: string }, categories
     if (r.status === 404 || /^\s*</.test(text)) throw fail('Aquí no está la función /api. Guarda tu clave de Gemini en la app y se leerán directamente con Google.', 'no_api')
     throw fail(`Error ${r.status} del servidor${text.trim() ? `: ${text.trim().slice(0, 120)}` : ''}`)
   }
-  if (!r.ok) throw fail(json.error ?? `Error ${r.status}`, json.code)
+  if (!r.ok) throw fail(json.error ?? `Error ${r.status}`, json.code, json.detail)
   return json.data ?? {}
 }
 
@@ -141,7 +148,26 @@ function Elapsed({ since }: { since?: number }) {
   return s >= 2 ? <span className="tabular"> {s} s</span> : null
 }
 
-const STATUS_LABEL: Record<Status, string> = { queued: 'En cola', reading: 'Leyendo…', waiting: 'Esperando al límite de Gemini…', ready: 'Listo para revisar', error: 'No se ha podido leer', saved: 'Creado' }
+/** Segundos que faltan para reintentar. */
+function Countdown({ until }: { until?: number }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0
+  return s > 0 ? <span className="tabular"> en {s} s</span> : null
+}
+
+function waitNote(code: string | undefined, attempt: number) {
+  const n = `${attempt + 1} de ${code === 'rate_limit' ? 3 : code === 'busy' || code === 'timeout' ? 3 : 2}`
+  if (code === 'rate_limit') return `Límite de Gemini por minuto: reintento ${n}`
+  if (code === 'busy') return `Gemini está saturado: reintento ${n}`
+  if (code === 'timeout') return `Gemini no responde: reintento ${n}`
+  return `No ha salido bien: reintento ${n}`
+}
+
+const STATUS_LABEL: Record<Status, string> = { queued: 'En cola', reading: 'Leyendo…', waiting: 'Esperando para reintentar…', ready: 'Listo para revisar', error: 'No se ha podido leer', saved: 'Creado' }
 
 export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { rows: contacts } = useRows('contacts')
@@ -182,11 +208,12 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
     const next = items.find((x) => x.status === 'queued')
     if (!next) return
     busy.current = true
-    patch(next.id, { status: 'reading', startedAt: Date.now() })
+    patch(next.id, { status: 'reading', startedAt: Date.now(), note: undefined, until: undefined })
+    const onStep = (_model: string, index: number) => index > 0 && patch(next.id, { note: index === 1 ? 'Va lento: probando también con otro modelo' : 'Probando con otro modelo' })
     ;(async () => {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 1; ; attempt++) {
         try {
-          const data = await scanFile(next.file, categories, settings.ai.api_key)
+          const data = await scanFile(next.file, categories, settings.ai.api_key, onStep)
           const proposal = scanToProposal(data, next.file.name, blankExpense(settings.taxes.vat_default), {
             contacts,
             expenses,
@@ -204,22 +231,24 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
           }
           e = { ...e, meta: { ...(e.meta ?? {}), scanned: true } }
           const ok = !proposal.duplicateOf && !proposal.warnings.some((w) => /No parece una factura/.test(w))
-          patch(next.id, { status: 'ready', proposal: { ...proposal, expense: e }, useNew: !!proposal.newContact, approved: ok, paid: proposal.paid })
+          patch(next.id, { status: 'ready', note: undefined, proposal: { ...proposal, expense: e }, useNew: !!proposal.newContact, approved: ok, paid: proposal.paid })
           break
         } catch (err) {
-          const code = (err as { code?: string }).code
+          const { code, detail } = err as { code?: string; detail?: string }
           if (code === 'no_key' || code === 'invalid_key' || code === 'no_api') {
-            patch(next.id, { status: 'queued', startedAt: undefined })
+            patch(next.id, { status: 'queued', startedAt: undefined, note: undefined })
             setNeedKey(code === 'no_key' ? 'missing' : code === 'invalid_key' ? 'invalid' : 'no_api')
             break
           }
-          if (code === 'rate_limit' && attempt === 0) {
-            patch(next.id, { status: 'waiting' })
-            await new Promise((r) => setTimeout(r, 30_000))
-            patch(next.id, { status: 'reading', startedAt: Date.now() })
+          const wait = retryDelay(code, attempt)
+          if (wait) {
+            patch(next.id, { status: 'waiting', note: waitNote(code, attempt), until: Date.now() + wait })
+            await new Promise((r) => setTimeout(r, wait))
+            patch(next.id, { status: 'reading', startedAt: Date.now(), note: undefined, until: undefined })
             continue
           }
-          patch(next.id, { status: 'error', error: err instanceof Error ? err.message : String(err) })
+          const tried = attempt > 1 ? ` Lo he intentado ${attempt} veces: pulsa Reintentar en unos minutos.` : ''
+          patch(next.id, { status: 'error', note: undefined, until: undefined, error: (err instanceof Error ? err.message : String(err)) + tried, detail })
           break
         }
       }
@@ -269,6 +298,7 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
   const ready = items.filter((x) => x.status === 'ready')
   const approved = ready.filter((x) => x.approved && x.proposal?.expense.concept.trim())
   const pending = items.filter((x) => ['queued', 'reading', 'waiting'].includes(x.status)).length
+  const failed = items.filter((x) => x.status === 'error')
 
   async function createApproved() {
     setCreating(true)
@@ -328,6 +358,11 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
               <Select value={account} onChange={(e) => setAccount(e.target.value)} options={activeAccounts.map((a) => ({ value: a.id, label: `Pagadas desde ${a.name}` }))} className="h-9 w-auto max-w-64" aria-label="Cuenta de pago" />
             )}
             <span className="flex-1" />
+            {failed.length > 1 && (
+              <Button variant="ghost" onClick={() => setItems((l) => l.map((x) => (x.status === 'error' ? { ...x, status: 'queued', error: undefined, detail: undefined } : x)))}>
+                Reintentar las {failed.length} que han fallado
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => close(false)} disabled={creating}>
               {items.some((x) => x.status === 'saved') ? 'Cerrar' : 'Cancelar'}
             </Button>
@@ -394,7 +429,7 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
                 onPatch={(p) => patch(x.id, p)}
                 onExpense={(p) => patchExpense(x.id, p)}
                 onRemove={() => setItems((l) => l.filter((y) => y.id !== x.id))}
-                onRetry={() => patch(x.id, { status: 'queued', error: undefined })}
+                onRetry={() => patch(x.id, { status: 'queued', error: undefined, detail: undefined })}
                 onDetail={() => openDetail(x)}
               />
             ))}
@@ -449,8 +484,10 @@ function ScanRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13.5px] font-medium">{x.file.name}</div>
-        <div className={cn2('text-[12px]', x.status === 'error' ? 'text-danger' : 'text-faint')}>{x.status === 'error' ? x.error : STATUS_LABEL[x.status]}
+        <div className={cn2('text-[12px]', x.status === 'error' ? 'text-danger' : 'text-faint')} title={x.status === 'error' ? x.detail : undefined}>
+          {x.status === 'error' ? x.error : (x.note ?? STATUS_LABEL[x.status])}
           {x.status === 'reading' && <Elapsed since={x.startedAt} />}
+          {x.status === 'waiting' && <Countdown until={x.until} />}
         </div>
       </div>
       <a href={url()} target="_blank" rel="noopener noreferrer" className="press inline-flex h-8 shrink-0 items-center gap-1 rounded-btn px-2 text-[12.5px] text-muted hover:bg-hover hover:text-text">
