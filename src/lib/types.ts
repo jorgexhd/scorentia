@@ -396,6 +396,8 @@ export interface DocMeta {
   fx_mode?: 'official' | 'manual'
   /** Euros que te llegaron por la factura (total menos la retención en origen). */
   fx_eur?: number
+  /** Poner la conversión a euros en las observaciones del PDF. Sin valor: sí, salvo cambios aproximados o del libro de la gestoría. */
+  fx_note?: boolean
   /** Oculto en las listas; sigue contando en impuestos. */
   archived?: boolean
   /** Mostrar tu IBAN en el PDF (por defecto: solo clientes nacionales). */

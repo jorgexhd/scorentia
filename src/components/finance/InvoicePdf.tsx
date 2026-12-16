@@ -4,6 +4,7 @@ import regularUrl from '@/assets/fonts/DejaVuSansCondensed.ttf?url'
 import boldUrl from '@/assets/fonts/DejaVuSansCondensed-Bold.ttf?url'
 import { db } from '@/lib/db'
 import { countryName } from '@/lib/countries'
+import { fxNote } from '@/lib/fxNote'
 import { DOC_TYPE } from '@/lib/labels'
 import { LEGAL_MENTIONS } from '@/lib/sales'
 import { docTotals, lineBase } from '@/lib/tax'
@@ -78,6 +79,8 @@ function InvoiceDoc({ doc, contact, settings, logo, rectifiesCode }: { doc: Sale
   const isQuote = doc.doc_type === 'quote' || doc.doc_type === 'proforma'
   const hasDisc = doc.lines.some((l) => Number(l.discount) > 0)
   const mention = doc.tax_regime !== 'national' ? LEGAL_MENTIONS[doc.tax_regime][lang] : null
+  // En otra divisa: los euros que corresponden, como ponían las facturas de Holded
+  const fx = fxNote(doc)
   const showIban = !isQuote && !!p.iban && (doc.meta?.show_iban ?? doc.tax_regime === 'national')
   const code = doc.code || t.draft
   const clientName = contact ? (contact.legal_name && contact.name && contact.legal_name !== contact.name ? `${contact.legal_name} - ${contact.name}` : contact.legal_name || contact.name) : '—'
@@ -208,11 +211,12 @@ function InvoiceDoc({ doc, contact, settings, logo, rectifiesCode }: { doc: Sale
           </View>
         </View>
 
-        {doc.notes || mention ? (
+        {fx || doc.notes || mention ? (
           <View style={{ marginTop: 24 }} wrap={false}>
             <Text style={s.bold}>{t.notes}</Text>
-            {doc.notes ? <Text>{doc.notes}</Text> : null}
-            {mention ? <Text style={{ marginTop: doc.notes ? 4 : 0 }}>{mention}</Text> : null}
+            {fx ? <Text>{fx}</Text> : null}
+            {doc.notes ? <Text style={{ marginTop: fx ? 4 : 0 }}>{doc.notes}</Text> : null}
+            {mention ? <Text style={{ marginTop: fx || doc.notes ? 4 : 0 }}>{mention}</Text> : null}
           </View>
         ) : null}
 

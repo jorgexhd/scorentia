@@ -8,6 +8,7 @@ import { useWorkflowIndex } from '@/hooks/useDomain'
 import { contactRegime, CURRENCIES, REGIME_LABEL } from '@/lib/countries'
 import { fmtDate, fmtShort, money, round2, todayISO } from '@/lib/format'
 import { eurRate } from '@/lib/fx'
+import { fxModeOf, fxNote, OFFICIAL_FX_SOURCES as OFFICIAL_SOURCES } from '@/lib/fxNote'
 import { accountOptions, DOC_TYPE, PAY_STATE, QUOTE_STATE, ROYALTY_TYPES } from '@/lib/labels'
 import { docLedgerAccount, INCOME_ACCOUNTS, ledgerOptions } from '@/lib/accounting'
 import { applyContactTaxes, assignNumber, blankDoc, duplicateCode, duplicateDoc, LEGAL_MENTIONS, newLine, suggestCode } from '@/lib/sales'
@@ -726,15 +727,7 @@ const MAIL_KIND: Partial<Record<DocType, { es: string; en: string }>> = {
   proforma: { es: 'factura proforma', en: 'proforma invoice' },
 }
 
-const OFFICIAL_SOURCES = ['Banco de España', 'BCE']
 const FX_EXTRA_SOURCES = ['Libro de la gestoría', 'Otro']
-
-/** Modo del cambio: los documentos antiguos con origen PayPal, Wise… cuentan como manuales. */
-function fxModeOf(doc: SalesDoc): 'official' | 'manual' {
-  if (doc.meta?.fx_mode) return doc.meta.fx_mode
-  const src = doc.meta?.fx_source
-  return src && !OFFICIAL_SOURCES.includes(src) ? 'manual' : 'official'
-}
 
 /** Conversión a euros: tipo oficial del BCE o lo que cobraste de verdad (PayPal, Wise, banco…). */
 function FxBlock({ doc, totals, set, accounts }: { doc: SalesDoc; totals: DocTotals; set: (p: Partial<SalesDoc>) => void; accounts: string[] }) {
@@ -833,6 +826,21 @@ function FxBlock({ doc, totals, set, accounts }: { doc: SalesDoc; totals: DocTot
           </div>
         </>
       )}
+      <FxNoteToggle doc={doc} set={set} />
+    </div>
+  )
+}
+
+/** La conversión en las observaciones del PDF, con el texto que ponían las facturas de Holded. */
+function FxNoteToggle({ doc, set }: { doc: SalesDoc; set: (p: Partial<SalesDoc>) => void }) {
+  if (doc.doc_type === 'quote' || doc.doc_type === 'proforma') return null
+  const meta = doc.meta ?? {}
+  const on = fxNote(doc) !== null
+  const preview = fxNote({ ...doc, meta: { ...meta, fx_note: true } })
+  return (
+    <div className="border-t border-border-soft pt-3">
+      <Checkbox checked={on} onChange={(v) => set({ meta: { ...meta, fx_note: v } })} label="Poner la conversión en las observaciones del PDF" />
+      {preview && <p className={`mt-1.5 pl-6 text-[12px] ${on ? 'text-muted' : 'text-faint line-through'}`}>«{preview}»</p>}
     </div>
   )
 }
