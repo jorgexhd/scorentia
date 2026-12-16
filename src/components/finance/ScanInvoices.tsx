@@ -16,6 +16,8 @@ import { AmountInput, Badge, Button, Checkbox, Input, Select } from '../ui'
 import { Modal } from '../ui/overlay'
 import { DropZone, useFileActions } from '../files'
 import { blankExpense, ExpenseDrawer } from './ExpenseForm'
+// La lectura con Gemini es la misma que usa la función de Vercel (solo código de navegador y fetch)
+import { readInvoice } from '../../../api/scan'
 
 type Status = 'queued' | 'reading' | 'waiting' | 'ready' | 'error' | 'saved'
 
@@ -23,6 +25,8 @@ interface ScanItem {
   id: string
   file: File
   status: Status
+  /** Cuándo empezó a leerse (para enseñar los segundos que lleva). */
+  startedAt?: number
   error?: string
   proposal?: ScanProposal
   /** Crear el proveedor nuevo al aprobar (si no, se queda sin proveedor o con el que elijas). */
@@ -32,7 +36,11 @@ interface ScanItem {
 }
 
 const NEW = '__nuevo__'
-const MAX_BYTES = 3_200_000
+/** Directo a Gemini: la petición admite unos 20 MB (el base64 ocupa un tercio más). */
+const MAX_DIRECT = 14_000_000
+/** Por la función de Vercel: 4,5 MB por petición. */
+const MAX_SERVER = 3_200_000
+const VALID_KEY = /^[\w-]{20,200}$/
 const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif'
 
 function mimeOf(file: File) {
@@ -50,8 +58,10 @@ function toBase64(blob: Blob): Promise<string> {
   })
 }
 
+const fail = (message: string, code?: string) => Object.assign(new Error(message), { code })
+
 /** Las fotos grandes se reducen (2200 px, JPEG) para que quepan y se lean igual de bien. */
-async function prepare(file: File): Promise<{ mime: string; data: string }> {
+async function prepare(file: File, max: number): Promise<{ mime: string; data: string }> {
   let mime = mimeOf(file)
   let blob: Blob = file
   if (/^image\/(jpeg|png|webp)$/.test(mime) && file.size > 1_500_000) {
@@ -68,27 +78,67 @@ async function prepare(file: File): Promise<{ mime: string; data: string }> {
       /* se manda tal cual */
     }
   }
-  if (blob.size > MAX_BYTES) throw Object.assign(new Error('Pasa de 3 MB: no se puede leer, créalo a mano.'), { code: 'too_big' })
+  if (blob.size > max) throw fail(`Pasa de ${Math.floor(max / 1_000_000)} MB: no se puede leer, créalo a mano.`, 'too_big')
   return { mime, data: await toBase64(blob) }
 }
 
+/**
+ * Con la clave guardada en la app, el navegador habla directamente con Gemini: sin el límite de
+ * 60 s ni de 4,5 MB de Vercel y sin un salto de más. Si la clave solo está en Vercel, va por /api/scan.
+ */
 async function scanFile(file: File, categories: { id: string; name: string }[], apiKey?: string): Promise<ScannedInvoice> {
-  const payload = await prepare(file)
+  const direct = !!apiKey && VALID_KEY.test(apiKey)
+  const payload = await prepare(file, direct ? MAX_DIRECT : MAX_SERVER)
+  if (direct) {
+    try {
+      const out = await readInvoice(apiKey!, payload, categories, { budgetMs: 150_000, perCallMs: 75_000 })
+      if (out.ok) return out.data
+      throw fail(out.error, out.code)
+    } catch (e) {
+      if ((e as { code?: string }).code) throw e
+      // No se ha podido conectar con Google desde el navegador: se intenta por el servidor si cabe
+      if (payload.data.length > MAX_SERVER * 1.34) throw fail('No se ha podido conectar con Gemini. Revisa la conexión y vuelve a intentarlo.')
+    }
+  }
+  return scanViaServer(payload, categories, apiKey)
+}
+
+async function scanViaServer(payload: { mime: string; data: string }, categories: { id: string; name: string }[], apiKey?: string): Promise<ScannedInvoice> {
   const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined
-  const r = await fetch('/api/scan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(apiKey ? { 'X-Gemini-Key': apiKey } : {}) },
-    body: JSON.stringify({ file: payload, categories }),
-  })
+  let r: Response
+  try {
+    r = await fetch('/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(apiKey ? { 'X-Gemini-Key': apiKey } : {}) },
+      body: JSON.stringify({ file: payload, categories }),
+    })
+  } catch {
+    throw fail('No se ha podido conectar con el servidor. Revisa la conexión.')
+  }
   const text = await r.text()
   let json: { data?: ScannedInvoice; error?: string; code?: string } = {}
   try {
     json = JSON.parse(text)
   } catch {
-    throw new Error('Leer facturas necesita la función /api de Vercel (o npm run dev).')
+    // Vercel responde con texto cuando corta la función (tiempo o tamaño); la app estática, con HTML
+    if (r.status === 504 || /TIMEOUT/i.test(text)) throw fail('Gemini ha tardado más de lo que permite el servidor. Vuelve a intentarlo.', 'timeout')
+    if (r.status === 413 || /TOO_LARGE/i.test(text)) throw fail('El archivo es demasiado grande para enviarlo por el servidor.', 'too_big')
+    if (r.status === 404 || /^\s*</.test(text)) throw fail('Aquí no está la función /api. Guarda tu clave de Gemini en la app y se leerán directamente con Google.', 'no_api')
+    throw fail(`Error ${r.status} del servidor${text.trim() ? `: ${text.trim().slice(0, 120)}` : ''}`)
   }
-  if (!r.ok) throw Object.assign(new Error(json.error ?? `Error ${r.status}`), { code: json.code, status: r.status })
+  if (!r.ok) throw fail(json.error ?? `Error ${r.status}`, json.code)
   return json.data ?? {}
+}
+
+/** Segundos que lleva leyendo, para que se vea que avanza. */
+function Elapsed({ since }: { since?: number }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = since ? Math.floor((Date.now() - since) / 1000) : 0
+  return s >= 2 ? <span className="tabular"> {s} s</span> : null
 }
 
 const STATUS_LABEL: Record<Status, string> = { queued: 'En cola', reading: 'Leyendo…', waiting: 'Esperando al límite de Gemini…', ready: 'Listo para revisar', error: 'No se ha podido leer', saved: 'Creado' }
@@ -104,7 +154,8 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
   const { upload } = useFileActions()
   const qc = useQueryClient()
   const [items, setItems] = useState<ScanItem[]>([])
-  const [needKey, setNeedKey] = useState(false)
+  /** Falta la clave (o la guardada no vale): se pide antes de seguir con la cola. */
+  const [needKey, setNeedKey] = useState<false | 'missing' | 'invalid' | 'no_api'>(false)
   const [key, setKey] = useState('')
   const [account, setAccount] = useState('')
   const [creating, setCreating] = useState(false)
@@ -131,7 +182,7 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
     const next = items.find((x) => x.status === 'queued')
     if (!next) return
     busy.current = true
-    patch(next.id, { status: 'reading' })
+    patch(next.id, { status: 'reading', startedAt: Date.now() })
     ;(async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -157,15 +208,15 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
           break
         } catch (err) {
           const code = (err as { code?: string }).code
-          if (code === 'no_key') {
-            patch(next.id, { status: 'queued' })
-            setNeedKey(true)
+          if (code === 'no_key' || code === 'invalid_key' || code === 'no_api') {
+            patch(next.id, { status: 'queued', startedAt: undefined })
+            setNeedKey(code === 'no_key' ? 'missing' : code === 'invalid_key' ? 'invalid' : 'no_api')
             break
           }
           if (code === 'rate_limit' && attempt === 0) {
             patch(next.id, { status: 'waiting' })
             await new Promise((r) => setTimeout(r, 30_000))
-            patch(next.id, { status: 'reading' })
+            patch(next.id, { status: 'reading', startedAt: Date.now() })
             continue
           }
           patch(next.id, { status: 'error', error: err instanceof Error ? err.message : String(err) })
@@ -290,9 +341,10 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
           {needKey && (
             <div className="rounded-tile border border-warning/30 bg-warning-soft p-4">
               <div className="flex items-center gap-2 text-[13.5px] font-semibold">
-                <KeyRound className="size-4" /> Falta la clave gratuita de Gemini
+                <KeyRound className="size-4" /> {needKey === 'invalid' ? 'La clave de Gemini guardada no es válida' : needKey === 'no_api' ? 'Guarda tu clave de Gemini en la app' : 'Falta la clave gratuita de Gemini'}
               </div>
               <p className="mt-1 text-[13px] text-muted">
+                {needKey === 'no_api' ? 'Aquí no hay función de servidor: con la clave guardada en la app, las facturas se leen directamente con Google. ' : ''}
                 Créala en{' '}
                 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="font-medium text-accent hover:underline">
                   Google AI Studio
@@ -321,13 +373,13 @@ export function ScanInvoicesModal({ open, onOpenChange }: { open: boolean; onOpe
             compact={items.length > 0}
             accept={ACCEPT}
             label={items.length ? 'Añadir más facturas' : 'Arrastra aquí tus facturas o pulsa para elegirlas'}
-            hint="PDF o foto (JPG, PNG, HEIC) · hasta 3 MB cada una · el concepto será el nombre del archivo"
+            hint={`PDF o foto (JPG, PNG, HEIC) · hasta ${VALID_KEY.test(settings.ai.api_key ?? '') ? 14 : 3} MB cada una · el concepto será el nombre del archivo`}
             onFiles={add}
           />
           {!items.length && (
             <p className="flex items-start gap-2 text-[12px] text-faint">
               <Sparkles className="mt-0.5 size-3.5 shrink-0" />
-              Las lee Gemini, la IA gratuita de Google, con tu clave. Con el plan gratuito, Google puede usar lo que le envías para mejorar sus productos, y las facturas llevan tu nombre y tu NIF. No se guarda nada hasta que pulsas «Crear».
+              Las lee Gemini, la IA de Google, con tu clave. Con una clave gratuita, Google puede usar lo que le envías para mejorar sus productos, y las facturas llevan tu nombre y tu NIF; con una clave de pago (por ejemplo, con los créditos mensuales de Google AI Pro) no lo hace. No se guarda nada hasta que pulsas «Crear».
             </p>
           )}
 
@@ -397,7 +449,9 @@ function ScanRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13.5px] font-medium">{x.file.name}</div>
-        <div className={cn2('text-[12px]', x.status === 'error' ? 'text-danger' : 'text-faint')}>{x.status === 'error' ? x.error : STATUS_LABEL[x.status]}</div>
+        <div className={cn2('text-[12px]', x.status === 'error' ? 'text-danger' : 'text-faint')}>{x.status === 'error' ? x.error : STATUS_LABEL[x.status]}
+          {x.status === 'reading' && <Elapsed since={x.startedAt} />}
+        </div>
       </div>
       <a href={url()} target="_blank" rel="noopener noreferrer" className="press inline-flex h-8 shrink-0 items-center gap-1 rounded-btn px-2 text-[12.5px] text-muted hover:bg-hover hover:text-text">
         Ver <ExternalLink className="size-3.5" />

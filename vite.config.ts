@@ -9,7 +9,8 @@ function apiDev(): Plugin {
     name: 'scorentia-api-dev',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith('/api/')) return next()
+        // /api/scan es la función; /api/scan.ts es el código fuente que importa la app (lectura directa con Gemini)
+        if (!req.url?.startsWith('/api/') || /\.\w+$/.test(req.url.split('?')[0])) return next()
         const name = req.url.slice(5).split('?')[0].replace(/[^a-z0-9-]/gi, '')
         try {
           const mod = await server.ssrLoadModule(`/api/${name}.ts`)

@@ -119,11 +119,24 @@ La IA orienta, no sustituye a tu gestoría: contrasta con ella cualquier decisi�
 
 Usa la **misma clave de Gemini** que el asesor (si no la has puesto, la pide al escanear la primera factura).
 
-- Admite PDF y fotos (JPG, PNG, WebP, HEIC) de hasta 3 MB cada una; las fotos grandes se reducen solas antes de enviarlas. Si una pesa más, ábrela con *Nuevo gasto* y adjúntala a mano.
+- Con la clave guardada en la app, **tu navegador envía la factura directamente a Google**, sin pasar por Vercel: no hay límite de 60 s y admite archivos de hasta 14 MB. Si la clave solo está en Vercel (`GEMINI_API_KEY`), va por la función `/api/scan`, con un máximo de 3 MB y 60 s.
+- Pide a Gemini que piense lo mínimo (leer una factura no necesita razonar), así que cada una tarda unos segundos; mientras lee, ves los segundos que lleva. Si un modelo falla o no responde, prueba con otro.
+- Las fotos grandes se reducen solas antes de enviarlas. Si una pesa más del límite, ábrela con *Nuevo gasto* y adjúntala a mano.
 - Las lee de una en una para no pasar el límite por minuto de la capa gratuita; si Google pide esperar, la app espera y lo reintenta.
-- Qué se envía: **la factura completa** (con tu nombre y tu NIF, que figuran en ella) y la lista de tus categorías de gasto. En la capa gratuita Google puede usar lo que le envías para mejorar sus productos; si no te parece bien, registra esas facturas a mano.
+- Qué se envía: **la factura completa** (con tu nombre y tu NIF, que figuran en ella) y la lista de tus categorías de gasto. Con una clave **gratuita**, Google puede usar lo que le envías para mejorar sus productos; con una clave **de pago**, no (ver abajo).
 - Si el proveedor ya está en Contactos lo reconoce por el NIF o el nombre, y repite la categoría que usaste con él la última vez.
 - Revisa siempre lo que propone antes de aprobarlo: es una ayuda para no teclear, no una contabilidad automática. *Revisar en detalle* abre el formulario completo del gasto con la factura ya adjunta.
+
+#### Si tienes Google AI Pro: clave de pago con tus créditos
+
+La suscripción Google AI Pro no sirve tal cual en la API (la clave es aparte), pero incluye **10 $ al mes de créditos para la API de Gemini**. Con ellos puedes convertir tu clave en *de pago* sin gastar dinero en la práctica (leer una factura cuesta menos de un céntimo). A cambio, Google **no usa tus facturas** para mejorar sus productos y los límites por minuto son mucho más altos.
+
+1. Entra en [Google AI Studio](https://aistudio.google.com) con la cuenta personal @gmail.com de la suscripción (las de Workspace y los familiares no tienen derecho).
+2. En el menú, **Claim monthly credits**: elige el proyecto y la clave, configura la facturación de Google Cloud y pulsa **Redeem and Continue**.
+3. Google pide un prepago mínimo de 5 $ antes de aplicar los créditos. Ese saldo no se gasta mientras tengas créditos. Cada mes llegan 10 $ nuevos, que caducan a los 12 meses.
+4. La clave sigue siendo la misma: no hace falta cambiar nada en la app.
+
+ChatGPT Plus y Claude Pro no incluyen acceso a sus API (se pagan aparte), así que no aportan nada aquí.
 
 ---
 
@@ -156,7 +169,7 @@ Cómo funciona: el permiso de Google (*refresh token*) se guarda cifrado en una 
 
 **El asesor dice que falta la clave.** Pégala en *Asesor IA → Clave de Gemini*. Si la pusiste en Vercel, vuelve a publicar: las variables nuevas no se aplican a lo ya publicado.
 
-**Escanear facturas dice que necesita la función /api.** El escáner funciona en la app publicada en Vercel y con `npm run dev`; con `vite preview` u otro servidor estático no hay funciones de servidor.
+**Escanear facturas tarda o da error del servidor.** Guarda tu clave de Gemini en la app (*Asesor IA → Clave de Gemini*, o en el propio escáner): así las facturas se leen directamente desde el navegador, sin el límite de 60 s de Vercel.
 
 ---
 

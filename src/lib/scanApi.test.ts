@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import handler, { clean } from '../../api/scan'
+import handler, { clean, readInvoice, thinkingFor } from '../../api/scan'
 
 // La función de /api/scan con Gemini simulado: qué se le envía y qué devuelve a la app.
 function run(body: unknown, headers: Record<string, string> = {}) {
@@ -68,6 +68,44 @@ describe('/api/scan', () => {
     const r = await run({ file: { mime: 'application/pdf', data: 'JVBERi0xLjQK' } }, { 'x-gemini-key': '' })
     expect(r.status).toBe(503)
     expect(r.body.code).toBe('no_key')
+  })
+
+  it('pensamiento al mínimo según el modelo', () => {
+    expect(thinkingFor('gemini-flash-latest')).toEqual({ thinkingLevel: 'low' })
+    expect(thinkingFor('gemini-flash-lite-latest')).toEqual({ thinkingLevel: 'minimal' })
+    expect(thinkingFor('gemini-3.8-flash')).toEqual({ thinkingLevel: 'low' })
+    expect(thinkingFor('gemini-3.5-flash-lite')).toEqual({ thinkingLevel: 'minimal' })
+    expect(thinkingFor('gemini-2.5-flash')).toEqual({ thinkingBudget: 0 })
+    expect(thinkingFor('gemini-2.5-flash-lite')).toBeNull()
+    expect(thinkingFor('gemini-2.0-flash')).toBeNull()
+  })
+
+  it('si el modelo no admite ese nivel de pensamiento, repite sin él', async () => {
+    vi.stubEnv('GEMINI_MODEL', 'gemini-3.8-flash')
+    const sent: any[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: any) => {
+      const body = JSON.parse(init.body)
+      sent.push(body.generationConfig.thinkingConfig)
+      if (body.generationConfig.thinkingConfig) return new Response(JSON.stringify({ error: { message: 'Thinking level LOW is not supported for this model.' } }), { status: 400 })
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"supplier_name":"Splice"}' }] } }] }), { status: 200 })
+    })
+    const r = await readInvoice('k'.repeat(39), { mime: 'application/pdf', data: 'JVBERi0xLjQK' }, [], { budgetMs: 30_000, perCallMs: 10_000 })
+    expect(r).toMatchObject({ ok: true, model: 'gemini-3.8-flash', data: { supplier_name: 'Splice' } })
+    expect(sent).toEqual([{ thinkingLevel: 'low' }, undefined])
+  })
+
+  it('no se queda esperando: corta la llamada y lo dice', async () => {
+    vi.stubEnv('GEMINI_MODEL', 'gemini-test-flash')
+    vi.stubGlobal('fetch', (_url: string, init: any) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))))
+    const r = await readInvoice('k'.repeat(39), { mime: 'application/pdf', data: 'JVBERi0xLjQK' }, [], { budgetMs: 5_200, perCallMs: 150 })
+    expect(r).toMatchObject({ ok: false, code: 'timeout' })
+  })
+
+  it('clave no válida', async () => {
+    vi.stubEnv('GEMINI_MODEL', 'gemini-test-flash')
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 }))
+    const r = await readInvoice('k'.repeat(39), { mime: 'application/pdf', data: 'JVBERi0xLjQK' }, [], { budgetMs: 30_000, perCallMs: 10_000 })
+    expect(r).toMatchObject({ ok: false, code: 'invalid_key' })
   })
 
   it('clean descarta tipos incorrectos', () => {
